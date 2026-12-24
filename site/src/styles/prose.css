@@ -1,0 +1,504 @@
+/* ============ текст урока: читаемость важнее всего ============ */
+
+.prose {
+  font-size: 1.09375rem; /* 17.5px */
+  line-height: 1.72;
+  max-width: var(--read);
+  overflow-wrap: break-word;
+  hyphens: none;
+}
+
+:where(.prose) :where(p, ul, ol, blockquote, figure, pre, h2, h3, h4) {
+  margin-block: 0;
+}
+
+.prose > * + * {
+  margin-top: 1.1em;
+}
+
+.prose p,
+.prose li {
+  text-wrap: pretty;
+}
+
+.prose h2,
+.prose h3,
+.prose h4 {
+  line-height: 1.25;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  hyphens: none;
+}
+
+.prose h2 {
+  font-size: 1.6rem;
+  margin-top: 2.4em;
+  padding-bottom: 0.35rem;
+  border-bottom: 2px solid var(--line);
+  position: relative;
+}
+
+.prose h2::before {
+  content: '';
+  display: inline-block;
+  width: 0.55em;
+  height: 0.55em;
+  background: var(--accent);
+  margin-right: 0.5em;
+  vertical-align: 0.12em;
+  clip-path: polygon(50% 0, 62% 38%, 100% 38%, 69% 61%, 81% 100%, 50% 76%, 19% 100%, 31% 61%, 0 38%, 38% 38%);
+}
+
+.prose h3 {
+  font-size: 1.3rem;
+  margin-top: 2em;
+}
+
+.prose h4 {
+  font-size: 1.1rem;
+  margin-top: 1.6em;
+}
+
+.prose h2 + *,
+.prose h3 + *,
+.prose h4 + * {
+  margin-top: 0.7em;
+}
+
+.prose a {
+  color: var(--accent-2);
+  text-decoration-thickness: 1.5px;
+  text-underline-offset: 3px;
+}
+
+.prose a:hover {
+  color: var(--accent-ink);
+}
+
+.prose strong {
+  font-weight: 700;
+}
+
+/* ***жирный курсив*** в уроках = ключевой термин */
+.prose em strong,
+.prose strong em {
+  font-style: normal;
+  background: linear-gradient(transparent 60%, var(--accent-soft) 60%);
+  padding-inline: 0.1em;
+}
+
+.prose del {
+  color: var(--muted);
+  text-decoration-color: var(--accent);
+  text-decoration-thickness: 2px;
+}
+
+.prose ul,
+.prose ol {
+  padding-left: 1.4em;
+}
+
+.prose li + li {
+  margin-top: 0.4em;
+}
+
+.prose ul > li::marker {
+  content: '✦  ';
+  color: var(--accent);
+  font-size: 0.8em;
+}
+
+.prose ol > li::marker {
+  font-family: var(--font-pixel);
+  color: var(--accent);
+}
+
+.prose blockquote {
+  margin-inline: 0;
+  border: var(--border-default);
+  border-left: 4px solid var(--accent-3);
+  background: var(--panel);
+  padding: 1rem 1.2rem;
+  position: relative;
+}
+
+.prose blockquote::before {
+  content: '!';
+  position: absolute;
+  left: 0.9rem;
+  top: 0;
+  transform: translateY(-50%);
+  width: 1.45rem;
+  height: 1.45rem;
+  display: grid;
+  place-items: center;
+  background: var(--accent-3);
+  color: var(--on-accent-3);
+  border: 2px solid var(--line);
+  font-family: var(--font-pixel);
+  font-weight: 700;
+  font-size: 0.95rem;
+}
+
+.prose blockquote > * + * {
+  margin-top: 0.6em;
+}
+
+.prose hr {
+  border: 0;
+  text-align: center;
+  margin-block: 2.5em;
+}
+
+.prose hr::after {
+  content: '✦ ✦ ✦';
+  color: var(--accent);
+  letter-spacing: 0.6em;
+}
+
+/* inline-код */
+.prose :not(pre) > code {
+  font-family: var(--font-mono);
+  font-size: 0.88em;
+  background: var(--panel-2);
+  border: 1.5px solid color-mix(in srgb, var(--line) 25%, transparent);
+  padding: 0.05em 0.35em;
+}
+
+/* блоки кода в "окне" */
+.prose .code-window {
+  border: 2px solid var(--line);
+  box-shadow: var(--shadow-sm);
+  background: var(--panel);
+}
+
+.code-bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 0.2rem 0.4rem 0.2rem 0.75rem;
+  border-bottom: 2px solid var(--line);
+  background: var(--panel-2);
+  font-family: var(--font-pixel);
+  font-weight: 500;
+  font-size: 1.05rem;
+}
+
+.copy-btn {
+  font: inherit;
+  border: 1.5px solid var(--line);
+  background: var(--panel);
+  color: var(--fg);
+  padding: 0.15rem 0.55rem;
+  min-height: 28px;
+  display: inline-flex;
+  align-items: center;
+  cursor: pointer;
+  transition:
+    background-color var(--dur-instant) var(--ease-standard),
+    color var(--dur-instant) var(--ease-standard),
+    border-color var(--dur-instant) var(--ease-standard);
+}
+
+@media (hover: hover) {
+  .copy-btn:hover {
+    background: var(--accent-bg);
+    color: var(--on-accent);
+  }
+}
+
+@media (pointer: coarse) {
+  .copy-btn {
+    min-height: 40px;
+    padding-inline: 0.7rem;
+  }
+}
+
+.prose pre {
+  margin: 0;
+  padding: 1rem 1.1rem;
+  overflow-x: auto;
+  font-family: var(--font-mono);
+  font-size: 0.86rem;
+  line-height: 1.65;
+  tab-size: 4;
+  hyphens: none;
+}
+
+.prose pre code {
+  font-family: inherit;
+}
+
+/* Shiki переключает палитру вместе с темой страницы. */
+.shiki,
+.shiki span {
+  color: var(--shiki-light);
+  background-color: transparent !important;
+}
+:root[data-scheme='dark'] .shiki,
+:root[data-scheme='dark'] .shiki span {
+  color: var(--shiki-dark);
+}
+:root[data-theme='night-sepia'] .shiki,
+:root[data-theme='night-sepia'] .shiki span {
+  color: var(--shiki-gruvbox, var(--shiki-dark));
+}
+
+/* таблицы */
+.prose .table-wrap {
+  overflow-x: auto;
+  border: 2px solid var(--line);
+  box-shadow: var(--shadow-sm);
+  background: var(--panel);
+}
+
+.prose table {
+  border-collapse: collapse;
+  width: 100%;
+  font-size: 0.95rem;
+  font-variant-numeric: tabular-nums;
+  hyphens: none;
+}
+
+.prose th,
+.prose td {
+  padding: 0.5rem 0.8rem;
+  border-bottom: 1.5px solid color-mix(in srgb, var(--line) 20%, transparent);
+  text-align: left;
+  vertical-align: top;
+}
+
+.prose th {
+  background: var(--panel-2);
+  font-weight: 700;
+  border-bottom: 2px solid var(--line);
+  white-space: nowrap;
+}
+
+.prose td .katex,
+.prose th .katex {
+  white-space: nowrap;
+}
+
+.prose tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.prose tbody tr:hover {
+  background: color-mix(in srgb, var(--accent-soft) 50%, transparent);
+}
+
+/* картинки с подписями */
+.prose figure {
+  margin-inline: 0;
+  margin-block: 1.8em;
+  text-align: center;
+}
+
+.prose figure img,
+.prose figure video {
+  display: block;
+  margin-inline: auto;
+  border: 2px solid var(--line);
+  box-shadow: var(--shadow);
+  background: var(--panel);
+  max-height: 70vh;
+  width: auto;
+}
+
+.prose img:not([data-no-zoom]) {
+  cursor: zoom-in;
+  transition:
+    transform var(--dur-instant) var(--ease-standard),
+    border-color var(--dur-instant) var(--ease-standard);
+}
+
+.prose a img:not([data-no-zoom]) {
+  cursor: pointer;
+}
+
+@media (hover: hover) {
+  .prose img:not([data-no-zoom]):hover {
+    border-color: var(--accent-ink);
+  }
+}
+
+.prose figure video {
+  max-width: 100%;
+  height: auto;
+  cursor: pointer;
+}
+
+.prose figcaption {
+  margin-top: 0.75rem;
+  font-family: var(--font-body);
+  font-weight: 500;
+  font-size: 0.92rem;
+  line-height: 1.45;
+  color: var(--muted);
+}
+
+.prose figcaption::before {
+  content: '▸ ';
+  color: var(--accent);
+}
+
+/* формулы */
+.prose .katex {
+  font-size: 1.08em;
+  hyphens: none;
+  overflow-wrap: normal;
+  word-break: normal;
+}
+
+.prose .katex-display {
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding: 0.65em 0.35em;
+  margin: 0;
+  -webkit-overflow-scrolling: touch;
+}
+
+.prose p:has(> .katex-display) {
+  margin-top: 0.8em;
+}
+
+/* нативные SVG-диаграммы из Markdown (```diagram) */
+.prose {
+  --diag-ok: var(--ok);
+  --diag-grid: color-mix(in srgb, var(--fg) 12%, transparent);
+}
+
+.prose figure.sp-diagram {
+  margin-block: 1.65em;
+  padding: 0.75rem;
+  border: 2px solid var(--line);
+  box-shadow: var(--shadow-sm);
+  background: var(--panel);
+  text-align: center;
+  hyphens: none;
+}
+
+.prose figure.sp-diagram svg.sp-diagram-svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.prose .sp-diag-legend {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.45rem 1rem;
+  margin-top: 0.55rem;
+  font-family: var(--font-mono);
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+
+.prose .sp-diag-leg-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.prose .sp-diag-swatch {
+  display: inline-block;
+  width: 18px;
+  height: 0;
+  border-top: 3px solid currentColor;
+}
+
+.prose .sp-diag-swatch.dashed {
+  border-top-style: dashed;
+}
+
+.prose figure.sp-diagram figcaption {
+  margin-top: 0.65rem;
+  text-align: left;
+  font-size: 0.92rem;
+}
+
+.prose .sp-diagram-stage {
+  position: relative;
+  cursor: zoom-in;
+  border: 1px solid transparent;
+  transition: border-color var(--dur-instant) var(--ease-standard);
+}
+
+@media (hover: hover) {
+  .prose .sp-diagram-stage:hover {
+    border-color: color-mix(in srgb, var(--accent-ink) 55%, transparent);
+  }
+}
+
+.prose .sp-diagram-stage:focus-visible {
+  outline: 2px dashed var(--accent);
+  outline-offset: 2px;
+}
+
+.prose .sp-diagram-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 0.75rem;
+  margin-top: 0.6rem;
+}
+
+.prose .sp-diagram-foot figcaption {
+  margin: 0;
+  flex: 1 1 220px;
+  text-align: left;
+}
+
+.prose .sp-diag-zoom-btn {
+  flex: none;
+  margin-left: auto;
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+  line-height: 1.2;
+  padding: 0.28rem 0.65rem;
+  min-height: 32px;
+  border: 1.5px solid var(--line);
+  background: var(--panel-2);
+  color: var(--fg);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  transition:
+    background-color var(--dur-instant) var(--ease-standard),
+    color var(--dur-instant) var(--ease-standard),
+    border-color var(--dur-instant) var(--ease-standard);
+}
+
+@media (hover: hover) {
+  .prose .sp-diag-zoom-btn:hover {
+    background: var(--accent-bg);
+    color: var(--on-accent);
+    border-color: var(--line);
+  }
+}
+
+@media (max-width: 640px) {
+  .prose h2 {
+    font-size: 1.4rem;
+    margin-top: 1.9em;
+  }
+  .prose h3 {
+    font-size: 1.18rem;
+    margin-top: 1.65em;
+  }
+  .prose blockquote,
+  .prose pre {
+    padding-inline: 0.8rem;
+  }
+}
+
+@media (max-width: 640px), (pointer: coarse) {
+  .prose .sp-diag-zoom-btn {
+    min-height: 44px;
+    padding: 0.42rem 0.85rem;
+  }
+}

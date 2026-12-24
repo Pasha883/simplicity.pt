@@ -1,0 +1,24 @@
+---
+import { TITLE_MAP, type ProfileTitleId } from '../lib/profile-cosmetics';
+import PixelIcon from './PixelIcon.astro';
+
+interface Props {
+  titleId?: ProfileTitleId;
+  small?: boolean;
+  id?: string;
+}
+
+const { titleId = 'none', small = false, id } = Astro.props;
+const def = TITLE_MAP[titleId] ?? TITLE_MAP.none;
+const show = def.id !== 'none';
+---
+
+<span
+  id={id}
+  class:list={['pt-badge', show ? `pt-${def.id}` : '', { 'is-sm': small }]}
+  title={show ? def.hint : undefined}
+  hidden={!show}
+>
+  {show && <PixelIcon name={def.icon} size={16} class="pt-sym" />}
+  {show && <span>{def.name}</span>}
+</span>

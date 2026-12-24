@@ -1,0 +1,1453 @@
+---
+import Base from '../layouts/Base.astro';
+import Window from '../components/Window.astro';
+import PixelIcon from '../components/PixelIcon.astro';
+import { getIaioLeaderboard, fmtScore, fmtRaw, type TourId } from '../lib/iaio';
+import { formatDate } from '../lib/content';
+const data = getIaioLeaderboard();
+const signedRaw = (delta: number) => (delta > 0 ? '+' : '−') + fmtScore(Math.abs(delta), 1);
+
+const daysMeta = [
+  {
+    day: 1,
+    label: 'День 1 · ML',
+    short: 'Д1 · ML',
+    date: '01.03',
+    desc: '01.03 · 1 задача (Private)',
+    tours: data.tours.filter((t) => t.day === 1),
+  },
+  {
+    day: 2,
+    label: 'День 2 · ML',
+    short: 'Д2 · ML',
+    date: '02.03',
+    desc: '02.03 · 2 задачи (Private)',
+    tours: data.tours.filter((t) => t.day === 2),
+  },
+  {
+    day: 3,
+    label: 'День 3 · Мат',
+    short: 'Д3 · Мат',
+    date: '03.03',
+    desc: '03.03 · 2 листочка',
+    tours: data.tours.filter((t) => t.day === 3),
+  },
+  {
+    day: 4,
+    label: 'День 4 · Мат',
+    short: 'Д4 · Мат',
+    date: '04.03',
+    desc: '04.03 · 2 листочка',
+    tours: data.tours.filter((t) => t.day === 4),
+  },
+];
+
+const TOUR_LABELS: Record<TourId, string> = {
+  ml1: 'ML 1',
+  ml2_1: 'ML 2',
+  ml2_2: 'ML 3',
+  math1_1: 'Мат 1.1',
+  math1_2: 'Мат 1.2',
+  math2_1: 'Мат 2.1',
+  math2_2: 'Мат 2.2',
+};
+
+const statusLabel = (s: 'upcoming' | 'preliminary' | 'final', full = false) =>
+  s === 'final' ? 'финал' : s === 'preliminary' ? (full ? 'до апелл.' : 'до апел.') : 'скоро';
+
+const dayStatus = (tours: typeof data.tours) => {
+  if (tours.every((t) => t.status === 'final')) return 'final' as const;
+  if (tours.some((t) => t.status !== 'upcoming')) return 'preliminary' as const;
+  return 'upcoming' as const;
+};
+---
+
+<Base
+  title="IAIO · деморейтинг"
+  description="Пример таблицы результатов по машинному обучению и математике с вымышленными участниками."
+  noindex
+  section="iaio"
+  modifiedTime={data.updatedAt}
+>
+  <div class="wrap page-shell hero">
+    <section class="surface hero-main" aria-label="Демонстрация рейтинга IAIO">
+      <p class="hi pixel">Демо · 4 дня · 7 задач</p>
+      <h1>Рейтинг IAIO<span class="dot">.</span></h1>
+      <p class="lead">
+        <b>Все участники и результаты вымышлены.</b> В зачёт идут три задачи по машинному обучению
+        и четыре листка по математике. Каждый результат переведён в шкалу от 0 до 100.
+        В скобках показаны прибавки после апелляций.
+      </p>
+      <div class="hero-meta muted">
+        <span>Обновлено: {formatDate(data.updatedAt)}</span>
+        <span class="chip hot">
+          {data.stageStatus === 'final' ? 'финальные результаты' : 'итоги до апелляций'}
+        </span>
+      </div>
+    </section>
+
+    <aside class="surface hero-schedule" aria-label="Программа туров">
+      <h2 class="sched-title">Программа туров</h2>
+      <ul class="sched-list">
+        {
+          daysMeta.map((d) => {
+            const st = dayStatus(d.tours);
+            return (
+              <li class:list={[{ active: st !== 'upcoming' }]}>
+                <div class="sched-top">
+                  <b class="pixel">{d.label}</b>
+                  <span class:list={['chip', { hot: st === 'preliminary', final: st === 'final' }]}>
+                    {st === 'upcoming' ? d.date : statusLabel(st, true)}
+                  </span>
+                </div>
+                <span class="muted sched-desc">{d.desc}</span>
+              </li>
+            );
+          })
+        }
+      </ul>
+    </aside>
+  </div>
+
+  <div class="wrap">
+    <div class="kpis" aria-label="Ключевые показатели отбора">
+      <div class="kpi">
+        <span class="kv">{fmtScore(data.leaderScore)}</span>
+        <span class="kl">лидер сейчас <small>(из {data.maxPossibleNow})</small></span>
+      </div>
+      <div class="kpi kpi-top4">
+        <span class="kv">{fmtScore(data.top4Cutoff)}</span>
+        <span class="kl">порог Топ-4</span>
+      </div>
+      <div class="kpi kpi-top10">
+        <span class="kv">{fmtScore(data.top10Cutoff)}</span>
+        <span class="kl">порог Топ-10</span>
+      </div>
+      <div class="kpi">
+        <span class="kv">{data.activeCount}</span>
+        <span class="kl">участников в зачёте</span>
+      </div>
+    </div>
+
+    <section class="surface lb-win" aria-label="Сводная таблица">
+      <h2 class="lb-title">Сводная таблица</h2>
+      <div class="lb-toolbar">
+        <div class="search-wrap">
+          <input
+            type="search"
+            id="lb-search"
+            class="input"
+            placeholder="Поиск по имени или ID (например, DEMO-01)…"
+            autocomplete="off"
+            aria-label="Поиск участника по имени или ID"
+          />
+        </div>
+
+        <div class="view-btns" role="group" aria-label="Режим колонок">
+          <button type="button" class="btn small primary" data-view-btn="tasks" aria-pressed="true">По задачам (7)</button>
+          <button type="button" class="btn small" data-view-btn="days" aria-pressed="false">По дням (4)</button>
+        </div>
+
+        <div class="toggles">
+          <label class="check">
+            <input type="checkbox" id="toggle-raw" checked />
+            <span>Первичные (RAW)</span>
+          </label>
+          <label class="check">
+            <input type="checkbox" id="toggle-unsub" />
+            <span>Без посылок ({data.unsubmittedCount})</span>
+          </label>
+        </div>
+      </div>
+
+      <div
+        class="table-scroll"
+        id="lb-container"
+        data-view="tasks"
+        data-show-raw="true"
+        data-show-unsub="false"
+      >
+        <table class="lb-table" id="lb-table">
+          <thead>
+            <tr>
+              <th class="col-rank">
+                <button type="button" class="sort-btn active" data-sort="rank" data-dir="asc" title="Сортировать по месту">
+                  #
+                </button>
+              </th>
+              <th class="col-name">
+                <button type="button" class="sort-btn" data-sort="name" data-dir="asc">
+                  Участник
+                </button>
+              </th>
+
+              <th class="col-total num">
+                <button type="button" class="sort-btn" data-sort="total" data-dir="desc">
+                  Итого
+                </button>
+              </th>
+
+              {
+                data.tours.map((t) => (
+                  <th
+                    class:list={['col-task', 'num', { upcoming: t.status === 'upcoming' }]}
+                    title={t.title}
+                  >
+                    <button type="button" class="sort-btn" data-sort={`tour:${t.id}`} data-dir="desc">
+                      <span>{t.label}</span>
+                      {t.status === 'upcoming' && <small class="th-sub">скоро</small>}
+                      {t.status === 'preliminary' && <small class="th-sub live">до апел.</small>}
+                    </button>
+                  </th>
+                ))
+              }
+
+              {
+                daysMeta.map((d) => {
+                  const st = dayStatus(d.tours);
+                  return (
+                    <th
+                      class:list={['col-day', 'num', { upcoming: st === 'upcoming' }]}
+                      title={d.label}
+                    >
+                      <button type="button" class="sort-btn" data-sort={`day:${d.day}`} data-dir="desc">
+                        <span>{d.short}</span>
+                        <small class:list={['th-sub', { live: st === 'preliminary' }]}>
+                          {statusLabel(st)}
+                        </small>
+                      </button>
+                    </th>
+                  );
+                })
+              }
+
+              <th class="col-subsum col-day num" title="Сумма за ML-туры">
+                <button type="button" class="sort-btn" data-sort="ml" data-dir="desc">ML Σ</button>
+              </th>
+              <th class="col-subsum col-day num" title="Сумма за математику">
+                <button type="button" class="sort-btn" data-sort="math" data-dir="desc">Мат Σ</button>
+              </th>
+            </tr>
+          </thead>
+          <tbody id="lb-tbody">
+            {
+              data.rows.map((r, idx) => {
+                const tier =
+                  r.rank !== null && r.rank <= 4 ? 'top4' : r.rank !== null && r.rank <= 10 ? 'top10' : '';
+                const zeroedSearch = r.hasZeroedMl ? 'обнуление zeroed' : '';
+                const searchKey = `${r.id} ${r.name ?? ''} ${zeroedSearch}`.toLowerCase();
+
+                const tourSortVal = (tid: TourId) => {
+                  const sc = r.scores[tid];
+                  if (!sc) return -999;
+                  if (sc.zeroed) return -500;
+                  if (sc.submitted) return sc.exact ?? sc.nrm ?? 0;
+                  if (tid.startsWith('math')) return sc.nrm ?? 0;
+                  return -999;
+                };
+
+                return (
+                  <>
+                    <tr
+                      id={`row-${r.id}`}
+                      class:list={[
+                        'lb-row',
+                        tier && `tier-${tier}`,
+                        { 'is-unsub': !r.hasAnySubmission },
+                      ]}
+                      data-id={r.id}
+                      data-search={searchKey}
+                      data-unsub={r.hasAnySubmission ? '0' : '1'}
+                      data-rank={r.rank ?? 9999}
+                      data-orig={idx}
+                      data-base-orig={idx}
+                      data-name={r.name ?? `яяя_${r.id}`}
+                      data-total={r.total}
+                      data-rawtie={r.mlRawTiebreak}
+                      data-ml={r.mlTotal}
+                      data-math={r.mathTotal}
+                      data-day1={r.dayTotals.day1 ?? -1}
+                      data-day2={r.dayTotals.day2 ?? -1}
+                      data-day3={r.dayTotals.day3 ?? -1}
+                      data-day4={r.dayTotals.day4 ?? -1}
+                      data-tour-ml1={tourSortVal('ml1')}
+                      data-tour-ml2_1={tourSortVal('ml2_1')}
+                      data-tour-ml2_2={tourSortVal('ml2_2')}
+                      data-tour-math1_1={tourSortVal('math1_1')}
+                      data-tour-math1_2={tourSortVal('math1_2')}
+                      data-tour-math2_1={tourSortVal('math2_1')}
+                      data-tour-math2_2={tourSortVal('math2_2')}
+                    >
+                      <td class="col-rank">
+                        {r.rank !== null ? (
+                          <span class:list={['rank-badge', tier && `rk-${tier}`, { 'rk-podium': r.rank <= 3 }]}>
+                            {r.rank}
+                          </span>
+                        ) : (
+                          <span class="muted">—</span>
+                        )}
+                      </td>
+
+                      <td class="col-name">
+                        <div class="p-cell">
+                          <span class="chip id-chip">{r.id}</span>
+                          <span class="p-name">{r.name ?? r.id}</span>
+                          {r.hasZeroedMl && (
+                            <span
+                              class="p-role-badge pr-zeroed"
+                              title={`Обнулены задачи: ${(r.zeroedTours ?? []).map((id) => TOUR_LABELS[id] ?? id).join(', ')}`}
+                            >
+                              <PixelIcon name="warn" size={10} class="px-ic" />
+                              <span>Обнуление</span>
+                            </span>
+                          )}
+                        </div>
+                      </td>
+
+                      <td class="col-total num">
+                        <b class:list={['tot-val', { zero: r.total === 0 }]}>{fmtScore(r.total)}</b>
+                      </td>
+
+                      {data.tours.map((t) => {
+                        const tid = t.id as TourId;
+                        const sc = r.scores[tid];
+                        if (t.status === 'upcoming') {
+                          return <td class="col-task num upcoming" data-col-tour={t.id}><span class="muted">—</span></td>;
+                        }
+                        if (sc?.zeroed) {
+                          const prevHint =
+                            sc.prevNrm !== undefined
+                              ? ` (было: ${fmtScore(sc.prevNrm)}${
+                                  sc.prevRaw !== undefined && sc.prevRaw !== null
+                                    ? ` · RAW ${fmtRaw(sc.prevRaw)}`
+                                    : ''
+                                })`
+                              : '';
+                          return (
+                            <td
+                              class="col-task num is-zeroed"
+                              data-col-tour={t.id}
+                              title={`Задача обнулена в итоговом протоколе${prevHint}`}
+                            >
+                              <span class="sc-nrm sc-zeroed">0</span>
+                              <small class="sc-raw sc-zeroed-lbl">обнулено</small>
+                            </td>
+                          );
+                        }
+                        if (t.category === 'math') {
+                          if (!sc) {
+                            return <td class="col-task num" data-col-tour={t.id}><span class="muted">—</span></td>;
+                          }
+                          return (
+                            <td class="col-task num" data-col-tour={t.id}>
+                              <span class:list={['sc-nrm', { zero: (sc.nrm ?? 0) === 0 }]}>{fmtScore(sc.nrm)}</span>
+                              {sc.raw !== null && (
+                                <small class="sc-raw math-raw">
+                                  <span>{fmtScore(sc.raw, 1)} б.</span>
+                                  {sc.prevRaw != null && sc.prevRaw !== sc.raw && (
+                                    <b
+                                      class:list={['raw-change', sc.raw > sc.prevRaw ? 'gain' : 'loss']}
+                                      title={`Было ${fmtScore(sc.prevRaw, 1)} б.`}
+                                    >
+                                      {signedRaw(sc.raw - sc.prevRaw)}
+                                    </b>
+                                  )}
+                                </small>
+                              )}
+                            </td>
+                          );
+                        }
+                        if (!sc || !sc.submitted) {
+                          return (
+                            <td class="col-task num" data-col-tour={t.id}>
+                              <span class="no-sub">{sc?.status === 'absent' ? 'отсутств.' : 'не отпр.'}</span>
+                            </td>
+                          );
+                        }
+                        return (
+                          <td class="col-task num" data-col-tour={t.id}>
+                            <span class:list={['sc-nrm', { zero: (sc.nrm ?? 0) === 0 }]}>{fmtScore(sc.nrm)}</span>
+                            {sc.raw !== null && <small class="sc-raw">{fmtRaw(sc.raw)}</small>}
+                          </td>
+                        );
+                      })}
+
+                      {([1, 2, 3, 4] as const).map((dNum) => {
+                        const val = r.dayTotals[`day${dNum}`];
+                        if (val === null) {
+                          return <td class="col-day num upcoming" data-col-day={dNum}><span class="muted">—</span></td>;
+                        }
+                        if (!r.hasAnySubmission) {
+                          return (
+                            <td class="col-day num" data-col-day={dNum}>
+                              <span class="no-sub">{dNum <= 2 ? 'не отпр.' : '0'}</span>
+                            </td>
+                          );
+                        }
+                        return (
+                          <td class="col-day num" data-col-day={dNum}>
+                            <span class:list={['sc-nrm', { zero: val === 0 }]}>{fmtScore(val)}</span>
+                          </td>
+                        );
+                      })}
+
+                      <td class="col-subsum col-day num">
+                        <span class:list={[{ muted: r.mlTotal === 0 }]}>{fmtScore(r.mlTotal)}</span>
+                      </td>
+                      <td class="col-subsum col-day num">
+                        <span class:list={[{ muted: r.mathTotal === 0 }]}>{fmtScore(r.mathTotal)}</span>
+                      </td>
+                    </tr>
+
+                    {r.rank === 4 && (
+                      <tr class="cutoff-row cutoff-top4" data-cutoff="4">
+                        <td colspan={3 + data.tours.length}>
+                          <div class="cutoff-line">
+                            <span class="cutoff-pill">
+                              <PixelIcon name="star" size={10} class="px-ic" />
+                              <span>граница Топ-4</span>
+                            </span>
+                            <span class="cutoff-rule" aria-hidden="true" />
+                          </div>
+                        </td>
+                      </tr>
+                    )}
+
+                    {r.rank === 10 && (
+                      <tr class="cutoff-row cutoff-top10" data-cutoff="10">
+                        <td colspan={3 + data.tours.length}>
+                          <div class="cutoff-line">
+                            <span class="cutoff-pill">
+                              <PixelIcon name="flag" size={10} class="px-ic" />
+                              <span>граница Топ-10</span>
+                            </span>
+                            <span class="cutoff-rule" aria-hidden="true" />
+                          </div>
+                        </td>
+                      </tr>
+                    )}
+                  </>
+                );
+              })
+            }
+          </tbody>
+        </table>
+      </div>
+
+      <p class="muted lb-empty" id="lb-empty" hidden>
+        Никого не нашлось по запросу. Попробуйте ввести фамилию или 6-значный ID (или включите «Без посылок»).
+      </p>
+    </section>
+  </div>
+</Base>
+
+<script>
+  const container = document.getElementById('lb-container')!;
+  const tbody = document.getElementById('lb-tbody')!;
+  const searchInput = document.getElementById('lb-search') as HTMLInputElement;
+  const toggleRaw = document.getElementById('toggle-raw') as HTMLInputElement;
+  const toggleUnsub = document.getElementById('toggle-unsub') as HTMLInputElement;
+  const emptyMsg = document.getElementById('lb-empty')!;
+  const viewBtns = document.querySelectorAll<HTMLButtonElement>('[data-view-btn]');
+  const sortBtns = document.querySelectorAll<HTMLButtonElement>('.sort-btn');
+
+  const participantRows = [...tbody.querySelectorAll<HTMLTableRowElement>('tr.lb-row')];
+  const cutoff4 = tbody.querySelector<HTMLTableRowElement>('tr[data-cutoff="4"]');
+  const cutoff10 = tbody.querySelector<HTMLTableRowElement>('tr[data-cutoff="10"]');
+
+  let currentSort = 'rank';
+  let currentDir: 'asc' | 'desc' = 'asc';
+
+  function updateVisibility() {
+    const q = searchInput.value.trim().toLowerCase();
+    const showUnsub = toggleUnsub.checked;
+    container.dataset.showUnsub = String(showUnsub);
+    container.dataset.showRaw = String(toggleRaw.checked);
+
+    let visibleCount = 0;
+    for (const row of participantRows) {
+      const isUnsub = row.dataset.unsub === '1';
+      const matchesUnsub = showUnsub || !isUnsub;
+      const matchesQuery = !q || (row.dataset.search ?? '').includes(q);
+      const show = matchesUnsub && matchesQuery;
+      row.hidden = !show;
+      if (show) visibleCount += 1;
+    }
+
+    // Линии отсечки показываем только в исходной сортировке по месту и без поискового фильтра
+    const showCutoffs = !q && currentSort === 'rank' && currentDir === 'asc';
+    if (cutoff4) cutoff4.hidden = !showCutoffs;
+    if (cutoff10) cutoff10.hidden = !showCutoffs;
+
+    emptyMsg.hidden = visibleCount > 0;
+  }
+
+  function sortRows(key: string, dir: 'asc' | 'desc') {
+    currentSort = key;
+    currentDir = dir;
+
+    const sorted = [...participantRows].sort((a, b) => {
+      // Строки без посылок всегда внизу при сортировке по баллам/месту
+      if (key !== 'name' && a.dataset.unsub !== b.dataset.unsub) {
+        return a.dataset.unsub === '1' ? 1 : -1;
+      }
+
+      if (key === 'rank') {
+        const diff = Number(a.dataset.rank) - Number(b.dataset.rank);
+        if (diff !== 0) return dir === 'asc' ? diff : -diff;
+        const baseDiff = Number(a.dataset.baseOrig) - Number(b.dataset.baseOrig);
+        return dir === 'asc' ? baseDiff : -baseDiff;
+      }
+
+      if (key === 'name') {
+        const cmp = (a.dataset.name ?? '').localeCompare(b.dataset.name ?? '', 'ru');
+        return dir === 'asc' ? cmp : -cmp;
+      }
+
+      let va = 0;
+      let vb = 0;
+      if (key === 'total') {
+        va = Number(a.dataset.total);
+        vb = Number(b.dataset.total);
+      } else if (key === 'ml') {
+        va = Number(a.dataset.ml);
+        vb = Number(b.dataset.ml);
+      } else if (key === 'math') {
+        va = Number(a.dataset.math);
+        vb = Number(b.dataset.math);
+      } else if (key.startsWith('day:')) {
+        const d = key.slice(4);
+        va = Number(a.dataset[`day${d}`]);
+        vb = Number(b.dataset[`day${d}`]);
+      } else if (key.startsWith('tour:')) {
+        const tid = key.slice(5);
+        va = Number(a.getAttribute(`data-tour-${tid}`));
+        vb = Number(b.getAttribute(`data-tour-${tid}`));
+      }
+
+      if (va !== vb) return dir === 'desc' ? vb - va : va - vb;
+      const raws = Number(b.dataset.rawtie) - Number(a.dataset.rawtie);
+      if (raws !== 0) return dir === 'desc' ? raws : -raws;
+      return Number(a.dataset.orig) - Number(b.dataset.orig);
+    });
+
+    const frag = document.createDocumentFragment();
+    for (const row of sorted) {
+      frag.appendChild(row);
+      if (key === 'rank' && dir === 'asc') {
+        if (row.dataset.rank === '4' && cutoff4) frag.appendChild(cutoff4);
+        if (row.dataset.rank === '10' && cutoff10) frag.appendChild(cutoff10);
+      }
+    }
+    if (!(key === 'rank' && dir === 'asc')) {
+      if (cutoff4) frag.appendChild(cutoff4);
+      if (cutoff10) frag.appendChild(cutoff10);
+    }
+    tbody.appendChild(frag);
+    updateVisibility();
+  }
+
+  viewBtns.forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const mode = btn.dataset.viewBtn!;
+      container.dataset.view = mode;
+      const columns = container.querySelectorAll(mode === 'days' ? 'thead .col-day' : 'thead .col-task').length;
+      container.querySelectorAll<HTMLTableCellElement>('.cutoff-row td').forEach(cell => {
+        cell.colSpan = 3 + columns;
+      });
+      viewBtns.forEach(b => {
+        b.classList.toggle('primary', b === btn);
+        b.setAttribute('aria-pressed', String(b === btn));
+      });
+      container.scrollTo(0, 0);
+    });
+  });
+
+  sortBtns.forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const key = btn.dataset.sort!;
+      let dir = (btn.dataset.dir as 'asc' | 'desc') || 'desc';
+      if (currentSort === key) {
+        dir = currentDir === 'desc' ? 'asc' : 'desc';
+      } else {
+        dir = key === 'rank' || key === 'name' ? 'asc' : 'desc';
+      }
+      sortBtns.forEach((b) => {
+        b.classList.toggle('active', b === btn);
+        b.removeAttribute('data-active-dir');
+      });
+      btn.dataset.activeDir = dir;
+      sortRows(key, dir);
+    });
+  });
+
+  searchInput.addEventListener('input', updateVisibility);
+  toggleRaw.addEventListener('change', updateVisibility);
+  toggleUnsub.addEventListener('change', updateVisibility);
+
+  // Если пришли с параметром ?q=DEMO-01 — сразу отфильтруем
+  const urlQ = new URLSearchParams(location.search).get('q');
+  if (urlQ) {
+    searchInput.value = urlQ;
+    toggleUnsub.checked = true;
+  }
+  updateVisibility();
+</script>
+
+<style>
+  .hero {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 310px;
+    gap: 1.75rem;
+    align-items: start;
+  }
+
+  .hero-main {
+    padding: 1.6rem 1.85rem 1.75rem;
+  }
+
+  .hero-schedule,
+  .lb-win {
+    padding: 1.15rem 1.25rem;
+  }
+
+  .sched-title,
+  .lb-title {
+    margin: 0 0 0.85rem;
+    font-family: var(--font-pixel);
+    font-size: 1.45rem;
+    line-height: 1.15;
+  }
+
+  .hi {
+    margin: 0;
+    color: var(--accent-ink);
+    font-size: 1.25rem;
+  }
+
+  h1 {
+    font-family: var(--font-pixel);
+    font-size: clamp(2.6rem, 6vw, 4.2rem);
+    line-height: 0.98;
+    margin: 0.15rem 0 0.9rem;
+  }
+
+  .dot {
+    color: var(--accent-ink);
+  }
+
+  .lead {
+    font-size: 1.08rem;
+    max-width: 62ch;
+    margin: 0;
+  }
+
+
+
+
+
+  .hero-meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem 0.9rem;
+    font-size: 0.88rem;
+  }
+
+  .sched-list {
+    list-style: none;
+    padding: 0;
+    margin: 0;
+    display: grid;
+    gap: 0.65rem;
+  }
+
+  .sched-list li {
+    border: 1.5px dashed color-mix(in srgb, var(--line) 35%, transparent);
+    padding: 0.5rem 0.65rem;
+    background: var(--panel);
+  }
+
+  .sched-list li.active {
+    border-style: solid;
+    border-width: 2px;
+    border-color: var(--line);
+    box-shadow: var(--shadow-sm);
+  }
+
+  .sched-top {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 0.5rem;
+    font-size: 1.15rem;
+  }
+
+  .sched-desc {
+    display: block;
+    font-size: 0.82rem;
+    margin-top: 0.1rem;
+  }
+
+  .chip.final {
+    background: #d9fbe8;
+    border-color: #168a46;
+    color: #0f6834;
+  }
+
+  :global(:root[data-scheme='dark']) .chip.final {
+    background: #103321;
+    border-color: #46d17d;
+    color: #7dffb0;
+  }
+
+  :global(.px-ic) {
+    display: block;
+    flex: none;
+  }
+
+  /* ---------- KPI ---------- */
+
+  .kpis {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 1rem;
+    margin-top: 1.75rem;
+  }
+
+  .kpi {
+    border: 2px solid var(--line);
+    background: var(--panel);
+    box-shadow: var(--shadow-sm);
+    padding: 0.75rem 1rem;
+    display: grid;
+    gap: 0.15rem;
+  }
+
+  .kpi-top4 {
+    border-left: 6px solid var(--accent-bg);
+  }
+
+  .kpi-top10 {
+    border-left: 6px solid var(--accent-2);
+  }
+
+  .kv {
+    font-family: var(--font-pixel);
+    font-weight: 700;
+    font-size: 2.2rem;
+    line-height: 1;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .kl {
+    color: var(--muted);
+    font-size: 0.86rem;
+    line-height: 1.3;
+  }
+
+  /* ---------- Панель управления таблицей ---------- */
+
+  :global(.lb-win) {
+    margin-top: 1.75rem;
+  }
+
+  :global(.lb-win .win-body) {
+    padding: 1rem 1.15rem 1.25rem;
+  }
+
+  .lb-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.75rem 1rem;
+    align-items: center;
+    margin-bottom: 0.85rem;
+  }
+
+  .search-wrap {
+    flex: 1 1 260px;
+  }
+
+  .input {
+    width: 100%;
+    font: inherit;
+    font-size: 0.95rem;
+    color: var(--fg);
+    background: var(--panel-2);
+    border: 2px solid var(--line);
+    padding: 0.42rem 0.65rem;
+    border-radius: 0;
+  }
+
+  .input:focus-visible {
+    outline: 2px dashed var(--accent-ink);
+    outline-offset: 2px;
+    background: var(--panel);
+    border-color: var(--accent-ink);
+    box-shadow: var(--shadow-sm);
+  }
+
+  .view-btns {
+    display: flex;
+    gap: 0.4rem;
+  }
+
+  .btn.small {
+    font-size: 1.1rem;
+    padding: 0.32rem 0.7rem;
+  }
+
+  .toggles {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.6rem 1rem;
+    align-items: center;
+  }
+
+  .check {
+    display: inline-flex;
+    gap: 0.4rem;
+    align-items: center;
+    cursor: pointer;
+    font-size: 0.9rem;
+    font-weight: 500;
+    user-select: none;
+  }
+
+  .check input {
+    width: 1.05rem;
+    height: 1.05rem;
+    accent-color: var(--accent-bg);
+    cursor: pointer;
+  }
+
+  /* ---------- Таблица ---------- */
+
+  .table-scroll {
+    scroll-margin-top: calc(var(--header-h, 4rem) + 1rem);
+    overflow: auto;
+    max-height: min(72vh, 680px);
+    border: var(--border-subtle);
+    background: var(--panel);
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+    scrollbar-color: var(--line) var(--panel-2);
+    -webkit-overflow-scrolling: touch;
+  }
+
+  #lb-container[data-view='tasks'] .col-day {
+    display: none;
+  }
+  #lb-container[data-view='days'] .col-task {
+    display: none;
+  }
+  #lb-container[data-show-raw='false'] .sc-raw:not(.sc-zeroed-lbl) {
+    display: none;
+  }
+
+  .lb-table {
+    width: 100%;
+    border-collapse: separate;
+    border-spacing: 0;
+    font-variant-numeric: tabular-nums;
+    font-size: 0.94rem;
+  }
+
+  /* Ширина задач не зависит от прибавок и числа строк после поиска. */
+  #lb-container[data-view='tasks'] .lb-table {
+    table-layout: fixed;
+    min-width: 67rem;
+  }
+  #lb-container[data-view='tasks'][data-show-raw='false'] .lb-table {
+    min-width: 55rem;
+  }
+  #lb-container[data-view='tasks'] th.col-name {
+    width: 16.25rem;
+  }
+  #lb-container[data-view='tasks'] th.col-total {
+    width: 4.75rem;
+  }
+  .lb-table td.col-task, .col-task .sort-btn {
+    padding-inline: .375rem;
+  }
+  .col-task + .col-task {
+    border-inline-start: 1px solid color-mix(in srgb, var(--line) 10%, transparent);
+  }
+
+  .lb-table thead th {
+    position: sticky;
+    top: 0;
+    z-index: 4;
+    background: var(--panel-2);
+    border-bottom: 2px solid var(--line);
+    padding: 0;
+    vertical-align: bottom;
+    white-space: nowrap;
+  }
+
+  .sort-btn {
+    width: 100%;
+    background: none;
+    border: 0;
+    color: inherit;
+    font-family: var(--font-pixel);
+    font-size: 1.1rem;
+    font-weight: 600;
+    padding: 0.45rem 0.55rem;
+    cursor: pointer;
+    text-align: inherit;
+    display: inline-flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 0.05rem;
+  }
+
+  .col-rank .sort-btn {
+    align-items: center;
+    padding-inline: 0.4rem;
+  }
+
+  .col-name .sort-btn {
+    align-items: flex-start;
+  }
+
+  .sort-btn:hover {
+    color: var(--accent-ink);
+  }
+
+  .sort-btn.active {
+    color: var(--accent-ink);
+  }
+
+  .sort-btn[data-active-dir='desc'] > span::after,
+  .sort-btn[data-active-dir='desc']:not(:has(> span))::after {
+    content: ' ↓';
+  }
+
+  .sort-btn[data-active-dir='asc'] > span::after,
+  .sort-btn[data-active-dir='asc']:not(:has(> span))::after {
+    content: ' ↑';
+  }
+
+  .th-sub {
+    font-family: var(--font-mono);
+    font-size: 0.75rem;
+    font-weight: 400;
+    color: var(--muted);
+    line-height: 1.1;
+    white-space: nowrap;
+  }
+
+  .th-sub.live {
+    color: var(--accent-ink);
+  }
+
+  .lb-table td {
+    padding: 0.42rem 0.55rem;
+    background: var(--panel);
+    border-bottom: 1.5px dashed color-mix(in srgb, var(--line) 20%, transparent);
+    vertical-align: middle;
+  }
+
+  .lb-table tbody tr:last-child td {
+    border-bottom: 0;
+  }
+
+  .lb-row:hover td {
+    background: color-mix(in srgb, var(--accent-soft) 50%, var(--panel));
+  }
+
+  /* Подсветка зон прохода Топ-4 и Топ-10 */
+  .lb-row.tier-top4 td {
+    background: color-mix(in srgb, var(--accent-soft) 45%, var(--panel));
+  }
+  .lb-row.tier-top4 td:first-child {
+    box-shadow: inset 4px 0 0 var(--accent-bg);
+  }
+  .lb-row.tier-top4:hover td {
+    background: color-mix(in srgb, var(--accent-soft) 75%, var(--panel));
+  }
+
+  .lb-row.tier-top10 td {
+    background: color-mix(in srgb, var(--accent-2) 8%, var(--panel));
+  }
+  .lb-row.tier-top10 td:first-child {
+    box-shadow: inset 4px 0 0 var(--accent-2);
+  }
+  .lb-row.tier-top10:hover td {
+    background: color-mix(in srgb, var(--accent-2) 15%, var(--panel));
+  }
+
+  /* Обнулённые задачи ML */
+  .lb-table td.is-zeroed {
+    background: #fee2e2;
+    box-shadow: inset 0 0 0 1.5px #dc2626;
+  }
+
+  .lb-row:hover td.is-zeroed {
+    background: #fecaca;
+  }
+
+  :global(:root[data-scheme='dark']) .lb-table td.is-zeroed {
+    background: #3d121a;
+    box-shadow: inset 0 0 0 1.5px #ef4444;
+  }
+
+  :global(:root[data-scheme='dark']) .lb-row:hover td.is-zeroed {
+    background: #511722;
+  }
+
+  .sc-zeroed {
+    color: #b91c1c !important;
+    font-weight: 700 !important;
+  }
+
+  .sc-zeroed-lbl {
+    color: #991b1b !important;
+    font-weight: 700;
+  }
+
+  :global(:root[data-scheme='dark']) .sc-zeroed {
+    color: #fca5a5 !important;
+  }
+
+  :global(:root[data-scheme='dark']) .sc-zeroed-lbl {
+    color: #fecaca !important;
+  }
+
+  .cutoff-row td {
+    padding: 0.42rem 0.65rem;
+    background: var(--panel-2);
+    border-top: 1px solid var(--line);
+    border-bottom: 2px solid var(--line);
+  }
+
+  .cutoff-line {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+  }
+
+  .cutoff-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    padding: 0.14rem 0.6rem;
+    font-family: var(--font-pixel);
+    font-size: 1.02rem;
+    font-weight: 600;
+    line-height: 1.15;
+    border: 2px solid var(--line);
+    box-shadow: 2px 2px 0 var(--line);
+    white-space: nowrap;
+  }
+
+  .cutoff-rule {
+    flex: 1;
+    min-width: 1.5rem;
+    border-top: 2px dashed var(--line);
+  }
+
+  .cutoff-top4 .cutoff-pill {
+    background: var(--accent-bg);
+    color: var(--on-accent);
+  }
+  .cutoff-top4 .cutoff-rule {
+    border-color: var(--accent-ink);
+    opacity: 0.75;
+  }
+
+  .cutoff-top10 .cutoff-pill {
+    background: var(--accent-2-bg, var(--accent-2));
+    color: var(--on-accent);
+  }
+  .cutoff-top10 .cutoff-rule {
+    border-color: var(--accent-2);
+    opacity: 0.75;
+  }
+
+  .col-rank {
+    width: 3.5rem;
+    text-align: center;
+    padding-inline: 0.4rem !important;
+  }
+
+  .rank-badge {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 26px;
+    height: 26px;
+    padding: 0;
+    font-family: var(--font-mono);
+    font-size: 0.78rem;
+    font-weight: 700;
+    line-height: 1;
+    color: var(--muted);
+    box-sizing: border-box;
+  }
+
+  .rank-badge.rk-top4 {
+    background: var(--accent-bg);
+    color: var(--on-accent);
+    border: 2px solid var(--line);
+  }
+
+  .rank-badge.rk-podium {
+    background: var(--accent-3);
+    color: #1b1724;
+    border: 2px solid var(--line);
+  }
+
+  :global(:root[data-scheme='dark']) .rank-badge.rk-top4 {
+    border-color: var(--accent-ink);
+  }
+
+  :global(:root[data-scheme='dark']) .rank-badge.rk-podium {
+    border-color: var(--accent-3);
+  }
+
+  .rank-badge.rk-top10 {
+    background: color-mix(in srgb, var(--accent-2) 15%, var(--panel));
+    color: var(--accent-2);
+    border: 2px solid var(--accent-2);
+  }
+
+  .col-name {
+    min-width: 230px;
+  }
+
+  .p-cell {
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+    flex-wrap: wrap;
+  }
+
+  .p-role-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    min-height: 22px;
+    font-family: var(--font-mono);
+    font-size: 0.75rem;
+    font-weight: 700;
+    line-height: 1.1;
+    padding: 0 7px;
+    border: 2px solid var(--line);
+    white-space: nowrap;
+  }
+
+  .p-role-badge.pr-zeroed {
+    background: var(--err-soft);
+    border-color: var(--err);
+    color: var(--err);
+  }
+
+  .id-chip {
+    font-size: 0.74rem;
+    padding: 0.05rem 0.4rem;
+    color: var(--muted);
+    flex: none;
+  }
+
+
+
+
+
+
+
+  .num {
+    text-align: right;
+    white-space: nowrap;
+  }
+
+  .upcoming {
+    opacity: 0.55;
+  }
+
+  .sc-nrm {
+    display: block;
+    font-weight: 600;
+    line-height: 1.15;
+  }
+
+  .sc-nrm.zero,
+  .tot-val.zero {
+    color: var(--muted);
+    font-weight: 400;
+  }
+
+  .sc-raw {
+    display: block;
+    font-family: var(--font-mono);
+    font-size: 0.72rem;
+    color: var(--muted);
+    line-height: 1.15;
+  }
+
+  .raw-change.gain { color: var(--ok); }
+  .raw-change.loss { color: var(--err); }
+
+  /* У балла и прибавки своя позиция, даже когда прибавки нет. */
+  .math-raw {
+    display: grid;
+    grid-template-columns: 4.5ch 7ch;
+    justify-content: end;
+    column-gap: .6ch;
+    align-items: baseline;
+  }
+  .math-raw > span {
+    grid-area: 1 / 2;
+  }
+  .raw-change {
+    grid-area: 1 / 1;
+    text-align: center;
+    background: color-mix(in srgb, currentColor 11%, transparent);
+  }
+
+  .no-sub {
+    font-size: 0.78rem;
+    color: var(--muted);
+  }
+
+  .col-total {
+    min-width: 72px;
+    border-left: 1.5px solid color-mix(in srgb, var(--line) 22%, transparent);
+    border-right: 1.5px solid color-mix(in srgb, var(--line) 22%, transparent);
+  }
+
+  .tot-val {
+    font-family: var(--font-pixel);
+    font-size: 1.3rem;
+  }
+
+  .is-unsub {
+    opacity: 0.72;
+  }
+
+  .lb-empty {
+    margin: 1rem 0 0.25rem;
+    text-align: center;
+  }
+
+  @media (max-width: 920px) {
+    .hero {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 1.15rem;
+    }
+    .sched-list {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 0.55rem;
+    }
+    .kpis {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 0.75rem;
+    }
+  }
+
+  @media (max-width: 720px) {
+    .hero {
+      margin-top: 1.25rem;
+      gap: 0.9rem;
+    }
+    .hero :global(.hero-main .win-body) {
+      padding: 1.05rem 1.1rem 1.15rem;
+    }
+    h1 {
+      font-size: 2.35rem;
+      margin-bottom: 0.65rem;
+    }
+    .lead {
+      font-size: 0.96rem;
+      line-height: 1.48;
+    }
+    .sched-list {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 0.45rem;
+    }
+    .sched-list li {
+      padding: 0.4rem 0.5rem;
+    }
+    .sched-top {
+      flex-wrap: wrap;
+      font-size: 1rem;
+    }
+    .sched-desc {
+      font-size: 0.74rem;
+    }
+
+    .kpis {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 0.55rem;
+      margin-top: 1.1rem;
+    }
+    .kpi {
+      padding: 0.55rem 0.7rem;
+    }
+    .kv {
+      font-size: 1.7rem;
+    }
+    .kl {
+      font-size: 0.76rem;
+    }
+
+    :global(.lb-win) {
+      margin-top: 1.15rem;
+    }
+    :global(.lb-win .win-body) {
+      padding: 0.55rem;
+    }
+    .lb-toolbar {
+      gap: 0.5rem;
+      margin-bottom: 0.6rem;
+    }
+    .search-wrap {
+      flex: 1 1 100%;
+    }
+    .input {
+      font-size: 0.88rem;
+      padding: 0.36rem 0.5rem;
+    }
+    .view-btns {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      width: 100%;
+    }
+    .view-btns .btn.small {
+      justify-content: center;
+      font-size: 1rem;
+      padding: 0.28rem 0.35rem;
+    }
+    .toggles {
+      width: 100%;
+      justify-content: space-between;
+      gap: 0.35rem 0.6rem;
+    }
+    .check {
+      font-size: 0.8rem;
+    }
+
+    .table-scroll {
+      max-height: 66vh;
+    }
+    .lb-table {
+      font-size: 0.8rem;
+    }
+    .lb-table td {
+      padding: 0.34rem 0.36rem;
+    }
+    .sort-btn {
+      font-size: 0.94rem;
+      padding: 0.34rem 0.36rem;
+    }
+
+    #lb-container[data-view='tasks'] .lb-table {
+      min-width: 51rem;
+    }
+    #lb-container[data-view='tasks'][data-show-raw='false'] .lb-table {
+      min-width: 40rem;
+    }
+    #lb-container[data-view='tasks'] th.col-name {
+      width: 7.5rem;
+    }
+    #lb-container[data-view='tasks'] th.col-total {
+      width: 3.75rem;
+    }
+
+    /* Закрепляем # и имя участника слева при горизонтальном свайпе на телефоне */
+    .col-rank {
+      position: sticky;
+      left: 0;
+      z-index: 2;
+      width: 2.1rem;
+      min-width: 2.1rem;
+      max-width: 2.1rem;
+      padding-inline: 0.15rem !important;
+    }
+    .lb-table thead th.col-rank {
+      z-index: 6;
+    }
+    .lb-row.tier-top4 td:first-child {
+      box-shadow: inset 3px 0 0 var(--accent);
+    }
+    .lb-row.tier-top10 td:first-child {
+      box-shadow: inset 3px 0 0 var(--accent-2);
+    }
+    .rank-badge {
+      width: 22px;
+      height: 22px;
+      font-size: 0.72rem;
+    }
+
+    .col-name {
+      position: sticky;
+      left: 2.1rem;
+      z-index: 2;
+      min-width: 116px;
+      max-width: 126px;
+      border-right: 1.5px solid color-mix(in srgb, var(--line) 30%, transparent);
+    }
+    .lb-table thead th.col-name {
+      z-index: 6;
+    }
+    .p-cell {
+      flex-direction: row;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 0.16rem 0.22rem;
+    }
+    .id-chip {
+      order: 2;
+      font-size: 0.62rem;
+      padding: 0 0.25rem;
+      line-height: 1.25;
+    }
+    .p-role-badge {
+      order: 3;
+      height: 18px;
+      font-size: 0.58rem;
+      padding: 0 4px;
+      gap: 3px;
+      border-width: 1.5px;
+    }
+    .p-name {
+      font-size: 0.78rem;
+      overflow-wrap: break-word;
+    }
+
+    .col-total {
+      min-width: 52px;
+      border-left: 0;
+    }
+    .col-task,
+    .col-day {
+      min-width: 58px;
+    }
+    .tot-val {
+      font-size: 1.08rem;
+    }
+    .sc-raw {
+      font-size: 0.63rem;
+    }
+
+    .cutoff-row td {
+      padding: 0.3rem 0.38rem;
+    }
+    .cutoff-line {
+      position: sticky;
+      left: 0.38rem;
+      width: max-content;
+      max-width: calc(100vw - 5.5rem);
+    }
+    .cutoff-pill {
+      white-space: normal;
+      font-size: 0.84rem;
+      padding: 0.1rem 0.42rem;
+      box-shadow: none;
+    }
+    .cutoff-rule {
+      display: none;
+    }
+  }
+</style>

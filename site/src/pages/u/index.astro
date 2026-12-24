@@ -1,0 +1,474 @@
+---
+import Base from '../../layouts/Base.astro';
+import AvatarFrame from '../../components/AvatarFrame.astro';
+import ProfileTitleBadge from '../../components/ProfileTitleBadge.astro';
+import { getCourses } from '../../lib/content';
+import {
+  USER_SESSION_COOKIE,
+  getSocialGraphForUser,
+  getUserBySession,
+  isUserPublic,
+  listAllSiteUsers,
+  resolveUserAvatarUrl,
+} from '../../lib/user-auth';
+import { computeUserFullStats } from '../../lib/user-stats';
+
+Astro.response.headers.set('Cache-Control', 'no-store');
+
+const viewer = getUserBySession(Astro.cookies.get(USER_SESSION_COOKIE)?.value);
+const courses = await getCourses({ drafts: false });
+const allUsers = listAllSiteUsers();
+const publicUsers = allUsers.filter((u) => isUserPublic(u));
+const viewerGraph = viewer ? getSocialGraphForUser(viewer.id, publicUsers) : null;
+
+const cards = publicUsers
+  .filter((u) => !viewer || u.id !== viewer.id)
+  .map((u) => {
+    const uGraph = getSocialGraphForUser(u.id, publicUsers);
+    const stats = computeUserFullStats(u, courses, { mutualFriends: uGraph.mutualIds.size });
+    const isFollowing = Boolean(viewerGraph?.followingIds.has(u.id));
+    const isFollower = Boolean(viewerGraph?.followerIds.has(u.id));
+    const isMutual = Boolean(viewerGraph?.mutualIds.has(u.id));
+    return {
+      username: u.username,
+      displayName: u.displayName,
+      bio: u.bio || '',
+      avatarUrl: resolveUserAvatarUrl(u) || '',
+      initial: (Array.from((u.displayName || u.username || '?').trim())[0] || '?').toUpperCase(),
+      frame: stats.activeCosmetics.frame,
+      title: stats.activeCosmetics.title,
+      level: stats.xpSummary.level,
+      xp: stats.xpSummary.xp,
+      streak: stats.streak.current,
+      solvedTotal: stats.solvedTasks + stats.solvedDrills,
+      isFollowing,
+      isFollower,
+      isMutual,
+    };
+  })
+  .sort((a, b) => {
+    if (a.isMutual !== b.isMutual) return a.isMutual ? -1 : 1;
+    if (a.isFollowing !== b.isFollowing) return a.isFollowing ? -1 : 1;
+    if (b.xp !== a.xp) return b.xp - a.xp;
+    return a.username.localeCompare(b.username);
+  });
+---
+
+<Base
+  title="Друзья и подписчики — simplicity.pt"
+  description="Друзья и подписчики на simplicity.pt: поиск по @username, подписки, рамки аватарок и титулы."
+>
+  <div class="wrap page-shell peo-main" data-peo-root>
+    <nav class="peo-crumb mono" aria-label="Навигация">
+      <a href="/cabinet">← Кабинет</a>
+      {viewer && (
+        <>
+          <span aria-hidden="true">/</span>
+          <a href={`/u/${viewer.username}`}>Мой профиль (@{viewer.username})</a>
+        </>
+      )}
+    </nav>
+
+    <header class="peo-head">
+      <div class="section-head">
+        <h1>Друзья и подписчики</h1>
+        <span class="rule"></span>
+      </div>
+      <p class="muted peo-sub">
+        Находите знакомых по @username, подписывайтесь и сравнивайте прогресс. При взаимной подписке появляется статус «Друзья».
+      </p>
+    </header>
+
+    <div class="surface peo-bar">
+      <div class="peo-search-wrap">
+        <input
+          id="peo-search"
+          type="search"
+          class="peo-search-input"
+          aria-label="Поиск участников по юзернейму или имени"
+          placeholder="Найти по @username или имени…"
+          data-peo-search
+        />
+      </div>
+
+      {viewer ? (
+        <div class="peo-tabs" role="tablist" aria-label="Фильтр участников">
+          <button type="button" role="tab" class="filter-btn" data-peo-scope="all" aria-selected="true">
+            Все ({cards.length})
+          </button>
+          <button type="button" role="tab" class="filter-btn" data-peo-scope="following" aria-selected="false">
+            Подписки ({viewerGraph?.followingIds.size ?? 0})
+          </button>
+          <button type="button" role="tab" class="filter-btn" data-peo-scope="friends" aria-selected="false">
+            Друзья ({viewerGraph?.mutualIds.size ?? 0})
+          </button>
+        </div>
+      ) : (
+        <a href="/cabinet" class="btn btn-sm peo-auth-btn">Войти, чтобы добавлять друзей</a>
+      )}
+    </div>
+
+    <div class="peo-grid" data-peo-grid>
+      {cards.map((c) => (
+        <article
+          class="surface peo-card"
+          data-peo-card
+          data-search={`${c.username} ${c.displayName}`.toLowerCase()}
+          data-following={c.isFollowing ? '1' : '0'}
+          data-mutual={c.isMutual ? '1' : '0'}
+        >
+          <div class="peo-card-top">
+            <a href={`/u/${c.username}`} class="peo-av-link" aria-label={`Профиль ${c.displayName}`}>
+              <AvatarFrame frame={c.frame} size="md" avatarUrl={c.avatarUrl} initial={c.initial} />
+            </a>
+            <div class="peo-card-id">
+              <div class="peo-name-row">
+                <a href={`/u/${c.username}`} class="peo-name">{c.displayName}</a>
+                <span class="chip mono peo-handle">@{c.username}</span>
+              </div>
+              <div class="peo-badges-row">
+                <ProfileTitleBadge titleId={c.title} small />
+                <span class="chip mono peo-mutual-tag" data-peo-mutual hidden={!c.isMutual}>★ Друзья</span>
+                {!c.isMutual && c.isFollower && (
+                  <span class="chip mono muted peo-back-tag" data-peo-back>Подписан на вас</span>
+                )}
+              </div>
+            </div>
+          </div>
+
+          {c.bio && <p class="muted peo-bio">{c.bio}</p>}
+
+          <div class="peo-stats mono muted">
+            <span>Ур. {c.level} · {c.xp} XP</span>
+            <span>задач: {c.solvedTotal}</span>
+            <span>серия: {c.streak} дн.</span>
+          </div>
+
+          <div class="peo-card-actions">
+            <a href={`/u/${c.username}`} class="btn btn-xs peo-open-btn">Профиль →</a>
+            {viewer && (
+              <button
+                type="button"
+                class:list={['btn', 'btn-xs', 'peo-follow-btn', { primary: !c.isFollowing }]}
+                data-peo-follow={c.username}
+                aria-pressed={c.isFollowing ? 'true' : 'false'}
+              >
+                {c.isFollowing ? 'Вы подписаны ✓' : 'Подписаться'}
+              </button>
+            )}
+          </div>
+        </article>
+      ))}
+    </div>
+
+    <p class="surface muted mono peo-empty" data-peo-empty hidden={cards.length > 0}>
+      Никто не найден под этот фильтр.
+    </p>
+  </div>
+</Base>
+
+<script is:inline>
+  (() => {
+    const root = document.querySelector('[data-peo-root]');
+    if (!(root instanceof HTMLElement)) return;
+
+    const searchInp = root.querySelector('[data-peo-search]');
+    const scopeBtns = [...root.querySelectorAll('[data-peo-scope]')];
+    const cards = [...root.querySelectorAll('[data-peo-card]')];
+    const emptyEl = root.querySelector('[data-peo-empty]');
+
+    let curScope = 'all';
+
+    const applyFilter = () => {
+      const q = searchInp instanceof HTMLInputElement
+        ? searchInp.value.trim().replace(/^@+/, '').toLowerCase()
+        : '';
+      let visible = 0;
+      for (const card of cards) {
+        if (!(card instanceof HTMLElement)) continue;
+        const hay = card.dataset.search || '';
+        const isFollowing = card.dataset.following === '1';
+        const isMutual = card.dataset.mutual === '1';
+        const matchQ = !q || hay.includes(q);
+        const matchScope =
+          curScope === 'all' ||
+          (curScope === 'following' && isFollowing) ||
+          (curScope === 'friends' && isMutual);
+        const show = matchQ && matchScope;
+        card.hidden = !show;
+        if (show) visible += 1;
+      }
+      if (emptyEl instanceof HTMLElement) emptyEl.hidden = visible > 0;
+    };
+
+    if (searchInp instanceof HTMLInputElement) {
+      searchInp.addEventListener('input', applyFilter);
+    }
+
+    for (const btn of scopeBtns) {
+      btn.addEventListener('click', () => {
+        curScope = btn.getAttribute('data-peo-scope') || 'all';
+        for (const b of scopeBtns) {
+          b.setAttribute('aria-selected', b === btn ? 'true' : 'false');
+        }
+        applyFilter();
+      });
+    }
+
+    const updateScopeCounts = () => {
+      const followingCount = cards.filter((c) => c instanceof HTMLElement && c.dataset.following === '1').length;
+      const mutualCount = cards.filter((c) => c instanceof HTMLElement && c.dataset.mutual === '1').length;
+      const fBtn = root.querySelector('[data-peo-scope="following"]');
+      const mBtn = root.querySelector('[data-peo-scope="friends"]');
+      if (fBtn) fBtn.textContent = `Подписки (${followingCount})`;
+      if (mBtn) mBtn.textContent = `Друзья (${mutualCount})`;
+    };
+
+    root.querySelectorAll('[data-peo-follow]').forEach((btn) => {
+      if (!(btn instanceof HTMLButtonElement)) return;
+      btn.addEventListener('click', async () => {
+        const username = btn.dataset.peoFollow;
+        if (!username || btn.disabled) return;
+        const card = btn.closest('[data-peo-card]');
+        const currently = btn.getAttribute('aria-pressed') === 'true';
+        const action = currently ? 'unfollow' : 'follow';
+        btn.disabled = true;
+        try {
+          const res = await fetch('/api/cabinet/follow', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ username, action }),
+          });
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok) throw new Error(data.error || 'Ошибка');
+
+          const isFollowing = Boolean(data.isFollowing);
+          const isMutual = Boolean(data.isMutual);
+          btn.setAttribute('aria-pressed', isFollowing ? 'true' : 'false');
+          btn.classList.toggle('primary', !isFollowing);
+          btn.textContent = isFollowing ? 'Вы подписаны ✓' : 'Подписаться';
+
+          if (card instanceof HTMLElement) {
+            card.dataset.following = isFollowing ? '1' : '0';
+            card.dataset.mutual = isMutual ? '1' : '0';
+            const mut = card.querySelector('[data-peo-mutual]');
+            if (mut instanceof HTMLElement) mut.hidden = !isMutual;
+            const back = card.querySelector('[data-peo-back]');
+            if (back instanceof HTMLElement) back.hidden = isMutual;
+          }
+          updateScopeCounts();
+          applyFilter();
+        } catch {}
+        btn.disabled = false;
+      });
+    });
+  })();
+</script>
+
+<style>
+  .peo-main {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 1.15rem;
+  }
+
+  .peo-crumb {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    flex-wrap: wrap;
+    font-size: 0.85rem;
+    color: var(--muted);
+  }
+
+  .peo-crumb a {
+    color: var(--muted);
+    text-decoration: none;
+  }
+
+  .peo-crumb a:hover {
+    color: var(--accent-ink);
+    text-decoration: underline;
+  }
+
+  .peo-head {
+    display: grid;
+    gap: 0.4rem;
+  }
+
+  .peo-sub {
+    margin: 0;
+    max-width: 66ch;
+  }
+
+  .peo-bar {
+    padding: 0.85rem 1rem;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    flex-wrap: wrap;
+  }
+
+  .peo-search-wrap {
+    flex: 1 1 240px;
+    min-width: 0;
+  }
+
+  .peo-search-input {
+    width: 100%;
+    min-height: 44px;
+    padding: 0.45rem 0.75rem;
+    border: 2px solid var(--line);
+    background: var(--bg);
+    color: var(--fg);
+    font-family: var(--font-mono);
+    font-size: 0.88rem;
+  }
+
+  .peo-tabs {
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+    flex-wrap: wrap;
+  }
+
+  .peo-tabs .filter-btn {
+    min-height: 44px;
+    padding: 0.36rem 0.78rem;
+    border: 2px solid var(--line);
+    background: var(--panel-2);
+    color: var(--fg);
+    font-family: var(--font-body);
+    font-size: 0.85rem;
+    font-weight: 600;
+    box-shadow: var(--shadow-sm);
+    cursor: pointer;
+  }
+
+  .peo-tabs .filter-btn:hover {
+    border-color: var(--accent-ink);
+  }
+
+  .peo-tabs .filter-btn[aria-selected='true'] {
+    background: var(--accent-bg);
+    color: var(--on-accent);
+  }
+
+  .peo-auth-btn {
+    min-height: 44px;
+  }
+
+  .peo-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr));
+    gap: 0.9rem;
+    align-items: stretch;
+  }
+
+  .peo-card {
+    padding: 1.12rem 1.15rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.72rem;
+    min-width: 0;
+  }
+
+  .peo-card-top {
+    display: flex;
+    align-items: center;
+    gap: 1.05rem;
+    min-width: 0;
+  }
+
+  .peo-av-link {
+    text-decoration: none;
+    flex: none;
+  }
+
+  .peo-card-id {
+    display: grid;
+    gap: 0.32rem;
+    min-width: 0;
+  }
+
+  .peo-name-row {
+    display: flex;
+    align-items: baseline;
+    gap: 0.45rem;
+    flex-wrap: wrap;
+    min-width: 0;
+  }
+
+  .peo-name {
+    font-weight: 700;
+    font-size: 1.05rem;
+    color: var(--fg);
+    text-decoration: none;
+    overflow-wrap: anywhere;
+  }
+
+  .peo-name:hover {
+    color: var(--accent-ink);
+    text-decoration: underline;
+  }
+
+  .peo-handle {
+    font-size: 0.76rem;
+  }
+
+  .peo-badges-row {
+    display: flex;
+    align-items: center;
+    gap: 0.38rem;
+    flex-wrap: wrap;
+  }
+
+  .peo-mutual-tag {
+    border-color: var(--ok);
+    color: var(--ok);
+    font-size: 0.72rem;
+  }
+
+  .peo-back-tag {
+    font-size: 0.72rem;
+  }
+
+  .peo-bio {
+    margin: 0;
+    font-size: 0.86rem;
+    line-height: 1.4;
+    overflow-wrap: anywhere;
+  }
+
+  .peo-stats {
+    display: flex;
+    align-items: center;
+    gap: 0.65rem;
+    flex-wrap: wrap;
+    font-size: 0.78rem;
+    padding-top: 0.2rem;
+    border-top: 1px dashed color-mix(in srgb, var(--line) 35%, transparent);
+  }
+
+  .peo-card-actions {
+    margin-top: auto;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    flex-wrap: wrap;
+  }
+
+  .peo-open-btn,
+  .peo-follow-btn {
+    min-height: 44px;
+    padding-inline: 0.8rem;
+  }
+
+  .peo-empty {
+    padding: 1rem;
+    margin: 0;
+    font-size: 0.9rem;
+  }
+</style>

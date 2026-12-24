@@ -1,0 +1,527 @@
+---
+import 'katex/dist/katex.min.css';
+import '../styles/prose.css';
+import PixelIcon from './PixelIcon.astro';
+---
+
+<dialog
+  id="breakdown-reader-dialog"
+  class="sp-dlg reader-dlg"
+  closedby="any"
+  aria-labelledby="reader-dlg-title"
+>
+  <div class="win reader-win">
+    <div class="win-bar">
+      <span class="win-title" id="reader-dlg-bar-title">breakdown.md</span>
+      <button
+        type="button"
+        class="reader-dlg-close"
+        id="reader-dlg-close"
+        aria-label="Закрыть разбор"
+        title="Закрыть (Esc)"
+      >
+        <PixelIcon name="close" size={12} />
+      </button>
+    </div>
+
+    <div class="reader-progress" aria-hidden="true">
+      <span class="reader-progress-fill" id="reader-progress-fill"></span>
+    </div>
+
+    <div class="reader-scroll" id="reader-scroll">
+      <header class="reader-head" id="reader-head">
+        <div class="reader-head-row">
+          <div class="reader-head-copy">
+            <p class="reader-meta mono muted" id="reader-meta">Загрузка…</p>
+            <h2 class="reader-title" id="reader-dlg-title">Разбор</h2>
+          </div>
+          <a
+            id="reader-task-link"
+            href="/competitions"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="btn btn-xs reader-task-btn"
+            hidden
+          >
+            Открыть задачу ↗
+          </a>
+        </div>
+
+        <nav class="reader-toc" id="reader-toc" aria-label="Разделы разбора" hidden></nav>
+      </header>
+
+      <div class="reader-loading mono muted" id="reader-loading">Загружаю разбор…</div>
+
+      <div class="reader-error" id="reader-error" hidden>
+        <p id="reader-error-msg">Не удалось загрузить разбор.</p>
+        <button type="button" class="btn btn-xs" id="reader-retry-btn">Повторить</button>
+      </div>
+
+      <article class="prose reader-prose" id="reader-prose-body" hidden></article>
+
+      <footer class="reader-foot" id="reader-foot" hidden>
+        <button type="button" class="btn btn-xs" id="reader-foot-close">← Вернуться назад</button>
+        <a
+          id="reader-foot-task"
+          href="/competitions"
+          target="_blank"
+          rel="noopener noreferrer"
+          class="btn btn-xs"
+          hidden
+        >
+          Открыть задачу ↗
+        </a>
+      </footer>
+    </div>
+  </div>
+</dialog>
+
+<script>
+  interface TocEntry {
+    depth: number;
+    id: string;
+    text: string;
+  }
+
+  interface BreakdownPayload {
+    id: string;
+    title: string;
+    subtitle: string;
+    author: string;
+    metric?: string;
+    taskUrl: string;
+    taskLabel: string;
+    minutes: number;
+    html: string;
+    toc: TocEntry[];
+  }
+
+  (() => {
+    const dlg = document.getElementById('breakdown-reader-dialog');
+    const barTitle = document.getElementById('reader-dlg-bar-title');
+    const closeBtn = document.getElementById('reader-dlg-close');
+    const footCloseBtn = document.getElementById('reader-foot-close');
+    const progFill = document.getElementById('reader-progress-fill');
+    const scrollBox = document.getElementById('reader-scroll');
+    const metaEl = document.getElementById('reader-meta');
+    const titleEl = document.getElementById('reader-dlg-title');
+    const taskLink = document.getElementById('reader-task-link');
+    const footTaskLink = document.getElementById('reader-foot-task');
+    const tocEl = document.getElementById('reader-toc');
+    const loadingEl = document.getElementById('reader-loading');
+    const errorEl = document.getElementById('reader-error');
+    const errorMsgEl = document.getElementById('reader-error-msg');
+    const retryBtn = document.getElementById('reader-retry-btn');
+    const proseEl = document.getElementById('reader-prose-body');
+    const footEl = document.getElementById('reader-foot');
+
+    if (
+      !(dlg instanceof HTMLDialogElement) ||
+      !(scrollBox instanceof HTMLElement) ||
+      !(proseEl instanceof HTMLElement)
+    ) {
+      return;
+    }
+
+    const cache = new Map<string, BreakdownPayload>();
+    let activeId = '';
+
+    const setReadQueryParam = (id: string | null) => {
+      try {
+        const url = new URL(location.href);
+        if (id) {
+          url.searchParams.set('read', id);
+        } else {
+          url.searchParams.delete('read');
+        }
+        history.replaceState(null, '', url.pathname + url.search + url.hash);
+      } catch {}
+    };
+
+    const updateProgress = () => {
+      if (!(progFill instanceof HTMLElement)) return;
+      const maxScroll = Math.max(0, scrollBox.scrollHeight - scrollBox.clientHeight);
+      const pct = maxScroll > 8 ? Math.min(100, Math.round((scrollBox.scrollTop / maxScroll) * 100)) : 100;
+      progFill.style.width = `${pct}%`;
+    };
+
+    const setLinkState = (a: HTMLAnchorElement | null, url: string, label: string) => {
+      if (!a) return;
+      const isExternal = /^https?:\/\//i.test(url);
+      a.href = url;
+      if (isExternal) {
+        a.target = '_blank';
+        a.rel = 'noopener noreferrer';
+      } else {
+        a.removeAttribute('target');
+        a.removeAttribute('rel');
+      }
+      a.textContent = isExternal ? `${label} ↗` : label;
+      a.hidden = !url || url === location.pathname;
+    };
+
+    const renderPayload = (doc: BreakdownPayload) => {
+      if (barTitle) barTitle.textContent = `${doc.id}.md`;
+      if (titleEl) titleEl.textContent = doc.title;
+
+      const metaParts = [doc.subtitle, doc.author, doc.metric, `${doc.minutes} мин`].filter(Boolean);
+      if (metaEl) metaEl.textContent = metaParts.join(' · ');
+
+      setLinkState(taskLink instanceof HTMLAnchorElement ? taskLink : null, doc.taskUrl, doc.taskLabel);
+      setLinkState(footTaskLink instanceof HTMLAnchorElement ? footTaskLink : null, doc.taskUrl, doc.taskLabel);
+
+      if (tocEl instanceof HTMLElement) {
+        tocEl.replaceChildren();
+        const headings = (doc.toc || []).filter((item) => item.depth === 2);
+        if (headings.length > 1) {
+          headings.forEach((h) => {
+            const link = document.createElement('a');
+            link.href = `#${h.id}`;
+            link.dataset.readerJump = h.id;
+            link.textContent = h.text;
+            tocEl.appendChild(link);
+          });
+          tocEl.hidden = false;
+        } else {
+          tocEl.hidden = true;
+        }
+      }
+
+      proseEl.innerHTML = doc.html;
+      proseEl.hidden = false;
+      if (loadingEl instanceof HTMLElement) loadingEl.hidden = true;
+      if (errorEl instanceof HTMLElement) errorEl.hidden = true;
+      if (footEl instanceof HTMLElement) footEl.hidden = false;
+
+      scrollBox.scrollTop = 0;
+      requestAnimationFrame(updateProgress);
+    };
+
+    const openBreakdown = async (rawId: string, opts: { syncUrl?: boolean } = {}) => {
+      const id = rawId.trim();
+      if (!id) return;
+      activeId = id;
+
+      if (opts.syncUrl !== false) {
+        setReadQueryParam(id);
+      }
+
+      if (!dlg.open) dlg.showModal();
+
+      const cached = cache.get(id);
+      if (cached) {
+        renderPayload(cached);
+        return;
+      }
+
+      if (barTitle) barTitle.textContent = `${id}.md`;
+      if (titleEl) titleEl.textContent = 'Загружаю разбор…';
+      if (metaEl) metaEl.textContent = 'simplicity.pt';
+      if (tocEl instanceof HTMLElement) tocEl.hidden = true;
+      if (taskLink instanceof HTMLElement) taskLink.hidden = true;
+      if (footTaskLink instanceof HTMLElement) footTaskLink.hidden = true;
+      if (errorEl instanceof HTMLElement) errorEl.hidden = true;
+      if (footEl instanceof HTMLElement) footEl.hidden = true;
+      proseEl.hidden = true;
+      proseEl.innerHTML = '';
+      if (loadingEl instanceof HTMLElement) loadingEl.hidden = false;
+      if (progFill instanceof HTMLElement) progFill.style.width = '0%';
+
+      try {
+        const res = await fetch(`/api/competitions/breakdown/${encodeURIComponent(id)}`);
+        const data = (await res.json().catch(() => null)) as BreakdownPayload | { error?: string } | null;
+        if (!res.ok || !data || !('html' in data)) {
+          throw new Error((data && 'error' in data && data.error) || 'Разбор не найден');
+        }
+        cache.set(id, data);
+        if (activeId === id) {
+          renderPayload(data);
+        }
+      } catch (err) {
+        if (activeId !== id) return;
+        if (loadingEl instanceof HTMLElement) loadingEl.hidden = true;
+        if (errorMsgEl) {
+          errorMsgEl.textContent = err instanceof Error ? err.message : 'Не удалось загрузить разбор.';
+        }
+        if (errorEl instanceof HTMLElement) errorEl.hidden = false;
+      }
+    };
+
+    (window as unknown as { __spOpenBreakdown?: typeof openBreakdown }).__spOpenBreakdown = openBreakdown;
+
+    closeBtn?.addEventListener('click', () => dlg.close());
+    footCloseBtn?.addEventListener('click', () => dlg.close());
+    retryBtn?.addEventListener('click', () => {
+      if (activeId) void openBreakdown(activeId, { syncUrl: false });
+    });
+
+    dlg.addEventListener('close', () => {
+      activeId = '';
+      setReadQueryParam(null);
+    });
+
+    dlg.addEventListener('click', (e) => {
+      if (e.target === dlg) dlg.close();
+    });
+
+    scrollBox.addEventListener('scroll', updateProgress, { passive: true });
+
+    tocEl?.addEventListener('click', (e) => {
+      const target = e.target;
+      if (!(target instanceof Element)) return;
+      const link = target.closest<HTMLAnchorElement>('a[data-reader-jump]');
+      if (!link) return;
+      e.preventDefault();
+      const targetId = link.dataset.readerJump;
+      if (!targetId) return;
+      const heading = proseEl.querySelector<HTMLElement>(`#${CSS.escape(targetId)}`);
+      if (!heading) return;
+      heading.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+
+    proseEl.addEventListener('click', async (e) => {
+      const target = e.target;
+      if (!(target instanceof Element)) return;
+      const btn = target.closest<HTMLButtonElement>('.copy-btn');
+      if (!btn) return;
+      const win = btn.closest('.code-window');
+      const code = win?.querySelector('pre code');
+      if (!code) return;
+      try {
+        await navigator.clipboard.writeText(code.textContent || '');
+        btn.textContent = 'скопировано ✓';
+        window.setTimeout(() => {
+          btn.textContent = 'копировать';
+        }, 1600);
+      } catch {}
+    });
+
+    document.addEventListener('click', (e) => {
+      const target = e.target;
+      if (!(target instanceof Element)) return;
+      const trigger = target.closest<HTMLElement>('[data-open-breakdown]');
+      if (!trigger) return;
+      const id = trigger.dataset.openBreakdown;
+      if (!id) return;
+      e.preventDefault();
+      void openBreakdown(id);
+    });
+
+    try {
+      const initialId = new URLSearchParams(location.search).get('read');
+      if (initialId) {
+        void openBreakdown(initialId, { syncUrl: false });
+      }
+    } catch {}
+  })();
+</script>
+
+<style is:global>
+  .reader-dlg {
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--fg);
+    width: min(860px, calc(100vw - 1.5rem));
+    max-width: none;
+    max-height: 90dvh;
+    margin: auto;
+    overflow: visible;
+  }
+
+  .reader-dlg[open] {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .reader-dlg:modal {
+    overscroll-behavior: contain;
+  }
+
+  .reader-dlg::backdrop {
+    background: var(--backdrop);
+    backdrop-filter: blur(4px);
+    overscroll-behavior: contain;
+  }
+
+  .reader-win {
+    display: flex;
+    flex-direction: column;
+    max-height: 90dvh;
+    width: 100%;
+    overflow: hidden;
+  }
+
+  .reader-dlg-close {
+    width: 32px;
+    height: 28px;
+    padding: 0;
+    display: grid;
+    place-items: center;
+    background: var(--panel);
+    color: var(--fg);
+    border: 2px solid var(--line);
+    cursor: pointer;
+    flex: none;
+  }
+
+  .reader-dlg-close:hover {
+    background: var(--accent-bg);
+    color: var(--on-accent);
+  }
+
+  .reader-progress {
+    height: 3px;
+    background: var(--panel-2);
+    border-bottom: 1px solid color-mix(in srgb, var(--line) 20%, transparent);
+    flex: none;
+  }
+
+  .reader-progress-fill {
+    display: block;
+    height: 100%;
+    width: 0%;
+    background: var(--accent-bg);
+    transition: width 0.08s linear;
+  }
+
+  .reader-scroll {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: clamp(1rem, 3vw, 1.85rem);
+    display: grid;
+    gap: 1.25rem;
+    align-content: start;
+  }
+
+  .reader-head {
+    display: grid;
+    gap: 0.75rem;
+    padding-bottom: 1rem;
+    border-bottom: var(--border-subtle);
+    min-width: 0;
+  }
+
+  .reader-head-row {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 0.75rem 1rem;
+    min-width: 0;
+  }
+
+  .reader-head-copy {
+    display: grid;
+    gap: 0.25rem;
+    min-width: 0;
+    flex: 1 1 280px;
+  }
+
+  .reader-meta {
+    margin: 0;
+    font-size: 0.8rem;
+    line-height: 1.4;
+  }
+
+  .reader-title {
+    margin: 0;
+    font-family: var(--font-pixel);
+    font-size: clamp(1.65rem, 3.8vw, 2.35rem);
+    font-weight: 700;
+    line-height: 1.08;
+    overflow-wrap: anywhere;
+  }
+
+  .reader-toc {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.45rem 0.9rem;
+    padding-top: 0.25rem;
+  }
+
+  .reader-toc[hidden] {
+    display: none;
+  }
+
+  .reader-toc a {
+    font-family: var(--font-mono);
+    font-size: 0.78rem;
+    color: var(--accent-ink);
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+
+  .reader-toc a:hover {
+    color: var(--fg);
+  }
+
+  .reader-loading,
+  .reader-error {
+    padding: 1.5rem 0.5rem;
+    text-align: center;
+    font-size: 0.92rem;
+  }
+
+  .reader-error {
+    display: grid;
+    gap: 0.75rem;
+    justify-items: center;
+    color: var(--err);
+  }
+
+  .reader-error[hidden],
+  .reader-loading[hidden],
+  .reader-task-btn[hidden],
+  .reader-prose[hidden] {
+    display: none;
+  }
+
+  .reader-prose {
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+  }
+
+  .reader-prose h2:first-child {
+    margin-top: 0.35em;
+  }
+
+  .reader-foot {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 0.65rem;
+    padding-top: 1rem;
+    border-top: var(--border-subtle);
+  }
+
+  .reader-foot[hidden] {
+    display: none;
+  }
+
+  @media (max-width: 640px) {
+    .reader-dlg {
+      width: calc(100vw - 0.75rem);
+      max-height: 92dvh;
+    }
+
+    .reader-win {
+      max-height: 92dvh;
+    }
+
+    .reader-scroll {
+      padding: 0.9rem;
+    }
+  }
+
+  @media (pointer: coarse) {
+    .reader-dlg-close {
+      width: 44px;
+      height: 44px;
+    }
+  }
+</style>

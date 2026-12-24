@@ -1,0 +1,28 @@
+---
+import Base from '../layouts/Base.astro';
+import Window from '../components/Window.astro';
+Astro.response.status = 404;
+---
+
+<Base title="Не найдено" noindex>
+  <div class="wrap box">
+    <Window title="error.exe">
+      <p class="code pixel">404</p>
+      <p>Такой страницы нет. Возможно, урок переехал или ещё не написан.</p>
+      <p><a class="btn" href="/">← На главную</a> <a class="btn" href={`${Astro.locals.origins.school}/courses`}>К курсам</a></p>
+    </Window>
+  </div>
+</Base>
+
+<style>
+  .box {
+    max-width: 520px;
+    margin-top: 5rem;
+  }
+  .code {
+    font-size: 4rem;
+    margin: 0;
+    color: var(--accent);
+    line-height: 1;
+  }
+</style>

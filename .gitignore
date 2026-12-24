@@ -1,0 +1,37 @@
+# Настройки, ключи и локальные сессии
+.env
+.env.*
+!.env.example
+.npmrc
+*.key
+*.pem
+*.p12
+*.pfx
+*.token
+*.local
+*.sqlite*
+*.db
+*.log
+
+# Зависимости и результат сборки
+node_modules/
+dist/
+.astro/
+.cache/
+coverage/
+
+# Курсы, медиа, профили, аналитика, обращения и выгрузки
+/site/content/
+/outputs/
+/backups/
+*.bak
+*.dump
+*.sql
+*.zip
+*.tar.gz
+
+# Редакторы и система
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db

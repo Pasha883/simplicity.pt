@@ -1,0 +1,801 @@
+{
+  "updatedAt": "2025-03-05T12:00:00Z",
+  "stageStatus": "final",
+  "tours": [
+    {
+      "id": "ml1",
+      "day": 1,
+      "category": "ml",
+      "label": "ML 1",
+      "title": "Классификация звёзд",
+      "status": "final",
+      "maxScore": 100,
+      "baselineRaw": 0,
+      "bestRaw": 1
+    },
+    {
+      "id": "ml2_1",
+      "day": 2,
+      "category": "ml",
+      "label": "ML 2",
+      "title": "Прогноз погоды",
+      "status": "final",
+      "maxScore": 100,
+      "baselineRaw": 0,
+      "bestRaw": 1
+    },
+    {
+      "id": "ml2_2",
+      "day": 2,
+      "category": "ml",
+      "label": "ML 3",
+      "title": "Поиск похожих планет",
+      "status": "final",
+      "maxScore": 100,
+      "baselineRaw": 0,
+      "bestRaw": 1
+    },
+    {
+      "id": "math1_1",
+      "day": 3,
+      "category": "math",
+      "label": "Мат 1.1",
+      "title": "Комбинаторика",
+      "status": "final",
+      "maxScore": 100,
+      "bestRaw": 20
+    },
+    {
+      "id": "math1_2",
+      "day": 3,
+      "category": "math",
+      "label": "Мат 1.2",
+      "title": "Линейная алгебра",
+      "status": "final",
+      "maxScore": 100,
+      "bestRaw": 20
+    },
+    {
+      "id": "math2_1",
+      "day": 4,
+      "category": "math",
+      "label": "Мат 2.1",
+      "title": "Вероятность",
+      "status": "final",
+      "maxScore": 100,
+      "bestRaw": 20
+    },
+    {
+      "id": "math2_2",
+      "day": 4,
+      "category": "math",
+      "label": "Мат 2.2",
+      "title": "Оптимизация",
+      "status": "final",
+      "maxScore": 100,
+      "bestRaw": 20
+    }
+  ],
+  "entries": [
+    {
+      "id": "DEMO-01",
+      "ml1": {
+        "submitted": true,
+        "raw": 1.0,
+        "nrm": 100
+      },
+      "ml2_1": {
+        "submitted": true,
+        "raw": 0.925,
+        "nrm": 92.5
+      },
+      "ml2_2": {
+        "submitted": true,
+        "raw": 0.862,
+        "nrm": 86.2
+      },
+      "math1_1": {
+        "submitted": true,
+        "raw": 20,
+        "nrm": 100
+      },
+      "math1_2": {
+        "submitted": true,
+        "raw": 15.5,
+        "nrm": 77.5
+      },
+      "math2_1": {
+        "submitted": true,
+        "raw": 15.0,
+        "nrm": 75.0
+      },
+      "math2_2": {
+        "submitted": true,
+        "raw": 16.0,
+        "nrm": 80.0,
+        "prevRaw": 15.5,
+        "prevNrm": 77.5
+      }
+    },
+    {
+      "id": "DEMO-02",
+      "ml1": {
+        "submitted": true,
+        "raw": 0.914,
+        "nrm": 91.4
+      },
+      "ml2_1": {
+        "submitted": true,
+        "raw": 1.0,
+        "nrm": 100
+      },
+      "ml2_2": {
+        "submitted": true,
+        "raw": 0.827,
+        "nrm": 82.7
+      },
+      "math1_1": {
+        "submitted": true,
+        "raw": 18.0,
+        "nrm": 90.0
+      },
+      "math1_2": {
+        "submitted": true,
+        "raw": 20,
+        "nrm": 100
+      },
+      "math2_1": {
+        "submitted": true,
+        "raw": 19.5,
+        "nrm": 97.5,
+        "prevRaw": 17.5,
+        "prevNrm": 87.5
+      },
+      "math2_2": {
+        "submitted": true,
+        "raw": 19.0,
+        "nrm": 95.0
+      }
+    },
+    {
+      "id": "DEMO-03",
+      "ml1": {
+        "submitted": true,
+        "raw": 0.831,
+        "nrm": 83.1
+      },
+      "ml2_1": {
+        "submitted": true,
+        "raw": 0.904,
+        "nrm": 90.4
+      },
+      "ml2_2": {
+        "submitted": true,
+        "raw": 1.0,
+        "nrm": 100
+      },
+      "math1_1": {
+        "submitted": true,
+        "raw": 18.5,
+        "nrm": 92.5
+      },
+      "math1_2": {
+        "submitted": true,
+        "raw": 15.5,
+        "nrm": 77.5,
+        "prevRaw": 14.0,
+        "prevNrm": 70.0
+      },
+      "math2_1": {
+        "submitted": true,
+        "raw": 20,
+        "nrm": 100
+      },
+      "math2_2": {
+        "submitted": true,
+        "raw": 13.5,
+        "nrm": 67.5
+      }
+    },
+    {
+      "id": "DEMO-04",
+      "ml1": {
+        "submitted": true,
+        "raw": 0.817,
+        "nrm": 81.7
+      },
+      "ml2_1": {
+        "submitted": true,
+        "raw": 0.774,
+        "nrm": 77.4
+      },
+      "ml2_2": {
+        "submitted": true,
+        "raw": 0.864,
+        "nrm": 86.4
+      },
+      "math1_1": {
+        "submitted": true,
+        "raw": 18.0,
+        "nrm": 90.0,
+        "prevRaw": 17.5,
+        "prevNrm": 87.5
+      },
+      "math1_2": {
+        "submitted": true,
+        "raw": 17.0,
+        "nrm": 85.0
+      },
+      "math2_1": {
+        "submitted": true,
+        "raw": 13.5,
+        "nrm": 67.5
+      },
+      "math2_2": {
+        "submitted": true,
+        "raw": 20,
+        "nrm": 100
+      }
+    },
+    {
+      "id": "DEMO-05",
+      "ml1": {
+        "submitted": true,
+        "raw": 0.772,
+        "nrm": 77.2
+      },
+      "ml2_1": {
+        "submitted": true,
+        "raw": 0.79,
+        "nrm": 79.0
+      },
+      "ml2_2": {
+        "submitted": true,
+        "raw": 0.726,
+        "nrm": 72.6
+      },
+      "math1_1": {
+        "submitted": true,
+        "raw": 13.0,
+        "nrm": 65.0
+      },
+      "math1_2": {
+        "submitted": true,
+        "raw": 12.5,
+        "nrm": 62.5
+      },
+      "math2_1": {
+        "submitted": true,
+        "raw": 12.5,
+        "nrm": 62.5
+      },
+      "math2_2": {
+        "submitted": true,
+        "raw": 14.5,
+        "nrm": 72.5
+      }
+    },
+    {
+      "id": "DEMO-06",
+      "ml1": {
+        "submitted": true,
+        "raw": 0.813,
+        "nrm": 81.3
+      },
+      "ml2_1": {
+        "submitted": true,
+        "raw": 0.784,
+        "nrm": 78.4
+      },
+      "ml2_2": {
+        "submitted": true,
+        "raw": 0.843,
+        "nrm": 84.3
+      },
+      "math1_1": {
+        "submitted": true,
+        "raw": 12.0,
+        "nrm": 60.0
+      },
+      "math1_2": {
+        "submitted": true,
+        "raw": 16.5,
+        "nrm": 82.5
+      },
+      "math2_1": {
+        "submitted": true,
+        "raw": 15.5,
+        "nrm": 77.5
+      },
+      "math2_2": {
+        "submitted": true,
+        "raw": 17.0,
+        "nrm": 85.0
+      }
+    },
+    {
+      "id": "DEMO-07",
+      "ml1": {
+        "submitted": true,
+        "raw": 0.711,
+        "nrm": 71.1
+      },
+      "ml2_1": {
+        "submitted": true,
+        "raw": 0.739,
+        "nrm": 73.9
+      },
+      "ml2_2": {
+        "submitted": true,
+        "raw": 0.671,
+        "nrm": 67.1
+      },
+      "math1_1": {
+        "submitted": true,
+        "raw": 15.0,
+        "nrm": 75.0
+      },
+      "math1_2": {
+        "submitted": true,
+        "raw": 14.5,
+        "nrm": 72.5
+      },
+      "math2_1": {
+        "submitted": true,
+        "raw": 16.5,
+        "nrm": 82.5
+      },
+      "math2_2": {
+        "submitted": true,
+        "raw": 11.0,
+        "nrm": 55.0,
+        "prevRaw": 10.5,
+        "prevNrm": 52.5
+      }
+    },
+    {
+      "id": "DEMO-08",
+      "ml1": {
+        "submitted": true,
+        "raw": 0.669,
+        "nrm": 66.9
+      },
+      "ml2_1": {
+        "submitted": true,
+        "raw": 0.626,
+        "nrm": 62.6
+      },
+      "ml2_2": {
+        "submitted": true,
+        "raw": 0.774,
+        "nrm": 77.4
+      },
+      "math1_1": {
+        "submitted": true,
+        "raw": 16.0,
+        "nrm": 80.0
+      },
+      "math1_2": {
+        "submitted": true,
+        "raw": 13.0,
+        "nrm": 65.0
+      },
+      "math2_1": {
+        "submitted": true,
+        "raw": 16.0,
+        "nrm": 80.0,
+        "prevRaw": 14.0,
+        "prevNrm": 70.0
+      },
+      "math2_2": {
+        "submitted": true,
+        "raw": 11.5,
+        "nrm": 57.5
+      }
+    },
+    {
+      "id": "DEMO-09",
+      "ml1": {
+        "submitted": true,
+        "raw": 0.611,
+        "nrm": 61.1
+      },
+      "ml2_1": {
+        "submitted": true,
+        "raw": 0.62,
+        "nrm": 62.0
+      },
+      "ml2_2": {
+        "submitted": true,
+        "raw": 0.75,
+        "nrm": 75.0
+      },
+      "math1_1": {
+        "submitted": true,
+        "raw": 13.0,
+        "nrm": 65.0
+      },
+      "math1_2": {
+        "submitted": true,
+        "raw": 11.0,
+        "nrm": 55.0,
+        "prevRaw": 9.5,
+        "prevNrm": 47.5
+      },
+      "math2_1": {
+        "submitted": true,
+        "raw": 11.0,
+        "nrm": 55.0
+      },
+      "math2_2": {
+        "submitted": true,
+        "raw": 10.5,
+        "nrm": 52.5
+      }
+    },
+    {
+      "id": "DEMO-10",
+      "ml1": {
+        "submitted": true,
+        "raw": 0.712,
+        "nrm": 71.2
+      },
+      "ml2_1": {
+        "submitted": true,
+        "raw": 0.728,
+        "nrm": 72.8
+      },
+      "ml2_2": {
+        "submitted": true,
+        "raw": 0.55,
+        "nrm": 55.0
+      },
+      "math1_1": {
+        "submitted": true,
+        "raw": 10.5,
+        "nrm": 52.5,
+        "prevRaw": 10.0,
+        "prevNrm": 50.0
+      },
+      "math1_2": {
+        "submitted": true,
+        "raw": 11.0,
+        "nrm": 55.0
+      },
+      "math2_1": {
+        "submitted": true,
+        "raw": 13.5,
+        "nrm": 67.5
+      },
+      "math2_2": {
+        "submitted": true,
+        "raw": 14.0,
+        "nrm": 70.0
+      }
+    },
+    {
+      "id": "DEMO-11",
+      "ml1": {
+        "submitted": true,
+        "raw": 0.562,
+        "nrm": 56.2
+      },
+      "ml2_1": {
+        "submitted": true,
+        "raw": 0.705,
+        "nrm": 70.5
+      },
+      "ml2_2": {
+        "submitted": true,
+        "raw": 0.668,
+        "nrm": 66.8
+      },
+      "math1_1": {
+        "submitted": true,
+        "raw": 9.0,
+        "nrm": 45.0
+      },
+      "math1_2": {
+        "submitted": true,
+        "raw": 10.0,
+        "nrm": 50.0
+      },
+      "math2_1": {
+        "submitted": true,
+        "raw": 8.0,
+        "nrm": 40.0
+      },
+      "math2_2": {
+        "submitted": true,
+        "raw": 14.0,
+        "nrm": 70.0
+      }
+    },
+    {
+      "id": "DEMO-12",
+      "ml1": {
+        "submitted": true,
+        "raw": 0.618,
+        "nrm": 61.8
+      },
+      "ml2_1": {
+        "submitted": true,
+        "raw": 0.571,
+        "nrm": 57.1
+      },
+      "ml2_2": {
+        "submitted": true,
+        "raw": 0.542,
+        "nrm": 54.2
+      },
+      "math1_1": {
+        "submitted": true,
+        "raw": 7.5,
+        "nrm": 37.5
+      },
+      "math1_2": {
+        "submitted": true,
+        "raw": 10.0,
+        "nrm": 50.0
+      },
+      "math2_1": {
+        "submitted": true,
+        "raw": 10.0,
+        "nrm": 50.0
+      },
+      "math2_2": {
+        "submitted": true,
+        "raw": 8.0,
+        "nrm": 40.0
+      }
+    },
+    {
+      "id": "DEMO-13",
+      "ml1": {
+        "submitted": true,
+        "raw": 0.661,
+        "nrm": 66.1
+      },
+      "ml2_1": {
+        "submitted": true,
+        "raw": 0.503,
+        "nrm": 50.3
+      },
+      "ml2_2": {
+        "submitted": true,
+        "raw": 0.577,
+        "nrm": 57.7
+      },
+      "math1_1": {
+        "submitted": true,
+        "raw": 10.5,
+        "nrm": 52.5
+      },
+      "math1_2": {
+        "submitted": true,
+        "raw": 12.5,
+        "nrm": 62.5
+      },
+      "math2_1": {
+        "submitted": true,
+        "raw": 10.5,
+        "nrm": 52.5
+      },
+      "math2_2": {
+        "submitted": true,
+        "raw": 9.5,
+        "nrm": 47.5,
+        "prevRaw": 9.0,
+        "prevNrm": 45.0
+      }
+    },
+    {
+      "id": "DEMO-14",
+      "ml1": {
+        "submitted": true,
+        "raw": 0.542,
+        "nrm": 54.2
+      },
+      "ml2_1": {
+        "submitted": true,
+        "raw": 0.483,
+        "nrm": 48.3
+      },
+      "ml2_2": {
+        "submitted": true,
+        "raw": 0.459,
+        "nrm": 45.9
+      },
+      "math1_1": {
+        "submitted": true,
+        "raw": 11.5,
+        "nrm": 57.5
+      },
+      "math1_2": {
+        "submitted": true,
+        "raw": 6.0,
+        "nrm": 30.0
+      },
+      "math2_1": {
+        "submitted": true,
+        "raw": 7.0,
+        "nrm": 35.0,
+        "prevRaw": 5.5,
+        "prevNrm": 27.5
+      },
+      "math2_2": {
+        "submitted": true,
+        "raw": 7.0,
+        "nrm": 35.0
+      }
+    },
+    {
+      "id": "DEMO-15",
+      "ml1": {
+        "submitted": true,
+        "raw": 0.416,
+        "nrm": 41.6
+      },
+      "ml2_1": {
+        "submitted": true,
+        "raw": 0.544,
+        "nrm": 54.4
+      },
+      "ml2_2": {
+        "submitted": true,
+        "raw": 0.45,
+        "nrm": 45.0
+      },
+      "math1_1": {
+        "submitted": true,
+        "raw": 7.5,
+        "nrm": 37.5
+      },
+      "math1_2": {
+        "submitted": true,
+        "raw": 10.0,
+        "nrm": 50.0,
+        "prevRaw": 8.5,
+        "prevNrm": 42.5
+      },
+      "math2_1": {
+        "submitted": true,
+        "raw": 7.0,
+        "nrm": 35.0
+      },
+      "math2_2": {
+        "submitted": true,
+        "raw": 6.0,
+        "nrm": 30.0
+      }
+    },
+    {
+      "id": "DEMO-16",
+      "ml1": {
+        "submitted": true,
+        "raw": 0.402,
+        "nrm": 40.2
+      },
+      "ml2_1": null,
+      "ml2_2": {
+        "submitted": true,
+        "raw": 0.535,
+        "nrm": 53.5
+      },
+      "math1_1": {
+        "submitted": true,
+        "raw": 8.0,
+        "nrm": 40.0,
+        "prevRaw": 6.5,
+        "prevNrm": 32.5
+      },
+      "math1_2": {
+        "submitted": true,
+        "raw": 9.5,
+        "nrm": 47.5
+      },
+      "math2_1": {
+        "submitted": true,
+        "raw": 8.5,
+        "nrm": 42.5
+      },
+      "math2_2": {
+        "submitted": true,
+        "raw": 7.5,
+        "nrm": 37.5
+      }
+    },
+    {
+      "id": "DEMO-17",
+      "ml1": {
+        "submitted": true,
+        "raw": 0.553,
+        "nrm": 55.3
+      },
+      "ml2_1": {
+        "submitted": true,
+        "raw": 0.373,
+        "nrm": 37.3
+      },
+      "ml2_2": {
+        "submitted": true,
+        "raw": 0.546,
+        "nrm": 54.6
+      },
+      "math1_1": {
+        "submitted": true,
+        "raw": 8.0,
+        "nrm": 40.0
+      },
+      "math1_2": {
+        "submitted": true,
+        "raw": 4.0,
+        "nrm": 20.0
+      },
+      "math2_1": {
+        "submitted": true,
+        "raw": 8.5,
+        "nrm": 42.5
+      },
+      "math2_2": {
+        "submitted": true,
+        "raw": 8.5,
+        "nrm": 42.5
+      }
+    },
+    {
+      "id": "DEMO-18",
+      "ml1": {
+        "submitted": true,
+        "raw": 0.434,
+        "nrm": 43.4
+      },
+      "ml2_1": {
+        "submitted": true,
+        "raw": 0.497,
+        "nrm": 49.7
+      },
+      "ml2_2": {
+        "submitted": true,
+        "raw": 0.447,
+        "nrm": 44.7
+      },
+      "math1_1": {
+        "submitted": true,
+        "raw": 4.0,
+        "nrm": 20.0
+      },
+      "math1_2": {
+        "submitted": true,
+        "raw": 6.5,
+        "nrm": 32.5
+      },
+      "math2_1": {
+        "submitted": true,
+        "raw": 6.0,
+        "nrm": 30.0
+      },
+      "math2_2": null
+    },
+    {
+      "id": "DEMO-19",
+      "ml1": null,
+      "ml2_1": null,
+      "ml2_2": null,
+      "math1_1": null,
+      "math1_2": null,
+      "math2_1": null,
+      "math2_2": null
+    },
+    {
+      "id": "DEMO-20",
+      "ml1": null,
+      "ml2_1": null,
+      "ml2_2": null,
+      "math1_1": null,
+      "math1_2": null,
+      "math2_1": null,
+      "math2_2": null
+    }
+  ]
+}

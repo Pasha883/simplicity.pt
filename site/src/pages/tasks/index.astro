@@ -1,0 +1,319 @@
+---
+import Base from '../../layouts/Base.astro';
+import PixelIcon from '../../components/PixelIcon.astro';
+import TaskBankPanel from '../../components/TaskBankPanel.astro';
+import { NUMPY_100_TRACK, PANDAS_100_TRACK, countDrillSolved } from '../../lib/drills';
+import { USER_SESSION_COOKIE, getUserBySession } from '../../lib/user-auth';
+import { TASK_BANK, TASK_TOPICS } from '../../lib/task-bank';
+
+Astro.response.headers.set('Cache-Control', 'no-store');
+
+const user = getUserBySession(Astro.cookies.get(USER_SESSION_COOKIE)?.value);
+const initialTasks = user?.progress.tasks ?? {};
+const npStats = countDrillSolved(initialTasks, 'numpy-100');
+const pdStats = countDrillSolved(initialTasks, 'pandas-100');
+---
+
+<Base
+  title="Банк задач по темам"
+  description={`${TASK_BANK.length} практических задач по ML, Python, математике, нейросетям и алгоритмам.`}
+  section="tasks"
+>
+  <div class="wrap page-shell tasks-main">
+    <header class="tasks-head">
+      <div class="section-head tasks-section-head">
+        <h1>Банк задач по темам</h1>
+        <span class="rule"></span>
+      </div>
+      <p class="muted tasks-sub">
+        Практические задачи по {TASK_TOPICS.length} темам: основы ML, анализ данных на Python, математика, нейросети и алгоритмы с подсказками и разбором каждого решения.
+      </p>
+      {!user && (
+        <p class="inset tasks-auth-hint mono">
+          <a href="/cabinet">Войдите в кабинет</a>, чтобы сохранить прогресс в профиле и переносить его между устройствами.
+        </p>
+      )}
+    </header>
+
+    <section class="drill-strip" aria-label="Тренажёры NumPy 100 и Pandas 100">
+      <a href="/tasks/numpy-100" class="surface is-interactive drill-entry is-np" data-drill-card="numpy-100">
+        <div class="drill-entry-top">
+          <div class="drill-entry-brand">
+            <span class="drill-entry-ico" aria-hidden="true">
+              <PixelIcon name="numpy" size={32} />
+            </span>
+            <h2 class="drill-entry-title">{NUMPY_100_TRACK.title}</h2>
+          </div>
+          <span class="chip mono drill-entry-cnt" data-drill-cnt>{npStats.solved} / {npStats.total}</span>
+        </div>
+        <p class="muted drill-entry-desc">{NUMPY_100_TRACK.subtitle}</p>
+        <div class="drill-entry-foot">
+          <progress
+            class="drill-entry-prog is-np"
+            data-drill-prog
+            value={npStats.solved}
+            max={npStats.total}
+            aria-label="Прогресс по тренажёру NumPy 100"
+          ></progress>
+          <span class="mono drill-entry-cta" data-drill-cta>
+            {npStats.solved >= npStats.total
+              ? 'Пройдено · повторить →'
+              : npStats.solved > 0
+                ? `Продолжить #${npStats.nextNum} →`
+                : 'Начать с #1 →'}
+          </span>
+        </div>
+      </a>
+
+      <a href="/tasks/pandas-100" class="surface is-interactive drill-entry is-pd" data-drill-card="pandas-100">
+        <div class="drill-entry-top">
+          <div class="drill-entry-brand">
+            <span class="drill-entry-ico is-pd" aria-hidden="true">
+              <PixelIcon name="pandas" size={32} />
+            </span>
+            <h2 class="drill-entry-title">{PANDAS_100_TRACK.title}</h2>
+          </div>
+          <span class="chip mono drill-entry-cnt is-pd" data-drill-cnt>{pdStats.solved} / {pdStats.total}</span>
+        </div>
+        <p class="muted drill-entry-desc">{PANDAS_100_TRACK.subtitle}</p>
+        <div class="drill-entry-foot">
+          <progress
+            class="drill-entry-prog is-pd"
+            data-drill-prog
+            value={pdStats.solved}
+            max={pdStats.total}
+            aria-label="Прогресс по тренажёру Pandas 100"
+          ></progress>
+          <span class="mono drill-entry-cta is-pd" data-drill-cta>
+            {pdStats.solved >= pdStats.total
+              ? 'Пройдено · повторить →'
+              : pdStats.solved > 0
+                ? `Продолжить #${pdStats.nextNum} →`
+                : 'Начать с #1 →'}
+          </span>
+        </div>
+      </a>
+    </section>
+
+    <TaskBankPanel initialTasks={initialTasks} isLoggedIn={Boolean(user)} panelId="standalone-tb" />
+  </div>
+</Base>
+
+<script is:inline>
+  (() => {
+    const syncDrillStrip = () => {
+      let tasks = {};
+      try {
+        const raw = localStorage.getItem('sp_task_bank_v1');
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (parsed && typeof parsed.tasks === 'object' && parsed.tasks) {
+            tasks = parsed.tasks;
+          }
+        }
+      } catch {}
+
+      const tracks = [
+        { slug: 'numpy-100', prefix: 'np100-' },
+        { slug: 'pandas-100', prefix: 'pd100-' },
+      ];
+
+      for (const tr of tracks) {
+        const card = document.querySelector(`[data-drill-card="${tr.slug}"]`);
+        if (!card) continue;
+        let solved = 0;
+        let nextNum = 1;
+        let foundNext = false;
+        for (let i = 1; i <= 100; i++) {
+          const id = `${tr.prefix}${String(i).padStart(3, '0')}`;
+          if (tasks[id]?.solved) {
+            solved += 1;
+          } else if (!foundNext) {
+            nextNum = i;
+            foundNext = true;
+          }
+        }
+        const cntEl = card.querySelector('[data-drill-cnt]');
+        const progEl = card.querySelector('[data-drill-prog]');
+        const ctaEl = card.querySelector('[data-drill-cta]');
+        if (cntEl) cntEl.textContent = `${solved} / 100`;
+        if (progEl instanceof HTMLProgressElement) progEl.value = solved;
+        if (ctaEl) {
+          ctaEl.textContent =
+            solved >= 100
+              ? 'Пройдено · повторить →'
+              : solved > 0
+                ? `Продолжить #${nextNum} →`
+                : 'Начать с #1 →';
+        }
+      }
+    };
+
+    syncDrillStrip();
+    window.addEventListener('sp:tasks-synced', syncDrillStrip);
+    window.addEventListener('pageshow', syncDrillStrip);
+  })();
+</script>
+
+<style>
+  .tasks-main {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 1.35rem;
+  }
+
+  .tasks-head {
+    display: grid;
+    gap: 0.55rem;
+    min-width: 0;
+  }
+
+  .tasks-section-head {
+    margin-bottom: 0;
+  }
+
+  .tasks-sub {
+    margin: 0;
+    max-width: 66ch;
+  }
+
+  .tasks-auth-hint {
+    margin: 0.25rem 0 0;
+    padding: 0.6rem 0.85rem;
+    font-size: 0.85rem;
+    justify-self: start;
+  }
+
+  .tasks-auth-hint a {
+    color: var(--accent-ink);
+    font-weight: 700;
+  }
+
+  .drill-strip {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.9rem;
+  }
+
+  @media (min-width: 720px) {
+    .drill-strip {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+
+  .drill-entry {
+    display: flex;
+    flex-direction: column;
+    gap: 0.65rem;
+    padding: 1rem 1.15rem;
+    text-decoration: none;
+    color: var(--fg);
+    min-width: 0;
+    min-height: 44px;
+  }
+
+  .drill-entry-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.65rem;
+    flex-wrap: wrap;
+  }
+
+  .drill-entry-brand {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.55rem;
+    min-width: 0;
+  }
+
+  .drill-entry-ico {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 44px;
+    height: 44px;
+    border: 2px solid var(--accent-ink);
+    color: var(--accent-ink);
+    background: color-mix(in srgb, var(--accent) 12%, var(--panel));
+    flex: none;
+  }
+
+  .drill-entry-ico.is-pd {
+    border-color: var(--accent-2);
+    color: var(--accent-2);
+    background: color-mix(in srgb, var(--accent-2) 12%, var(--panel));
+  }
+
+  .drill-entry-title {
+    margin: 0;
+    font-family: var(--font-pixel);
+    font-size: 1.38rem;
+    line-height: 1.05;
+  }
+
+  .drill-entry-cnt {
+    border-color: var(--accent-ink);
+    color: var(--accent-ink);
+    font-weight: 700;
+  }
+
+  .drill-entry-cnt.is-pd {
+    border-color: var(--accent-2);
+    color: var(--accent-2);
+  }
+
+  .drill-entry-desc {
+    margin: 0;
+    font-size: 0.9rem;
+    line-height: 1.45;
+  }
+
+  .drill-entry-foot {
+    margin-top: auto;
+    display: grid;
+    gap: 0.5rem;
+    padding-top: 0.15rem;
+  }
+
+  .drill-entry-prog {
+    appearance: none;
+    -webkit-appearance: none;
+    display: block;
+    inline-size: 100%;
+    block-size: 8px;
+    border: 1.5px solid var(--line);
+    background: var(--panel-2);
+    overflow: clip;
+  }
+
+  .drill-entry-prog::-webkit-progress-bar {
+    background: transparent;
+  }
+
+  .drill-entry-prog.is-np::-webkit-progress-value {
+    background: var(--ok);
+  }
+
+  .drill-entry-prog.is-np::-moz-progress-bar {
+    background: var(--ok);
+  }
+
+  .drill-entry-prog.is-pd::-webkit-progress-value {
+    background: var(--accent-2);
+  }
+
+  .drill-entry-prog.is-pd::-moz-progress-bar {
+    background: var(--accent-2);
+  }
+
+  .drill-entry-cta {
+    font-size: 0.84rem;
+    font-weight: 700;
+    color: var(--accent-ink);
+  }
+
+  .drill-entry-cta.is-pd {
+    color: var(--accent-2);
+  }
+</style>

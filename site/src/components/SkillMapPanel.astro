@@ -1,0 +1,2615 @@
+---
+import Window from './Window.astro';
+import {
+  DIFFICULTY_LABEL,
+  TASK_BANK,
+  type DifficultySummary,
+  type TaskDifficulty,
+  type TopicMastery,
+} from '../lib/task-bank';
+import {
+  SKILL_CLUSTERS,
+  SKILL_CLUSTER_MAP,
+  type MicroSkillId,
+  type MicroSkillStat,
+} from '../lib/micro-skills';
+import { buildMicroSkillGraphSvg, buildSkillRadarSvg } from '../lib/skill-map';
+import type { TaskProgressEntry } from '../lib/user-auth';
+
+interface Props {
+  microSkills: MicroSkillStat[];
+  mastery: TopicMastery[];
+  summary: DifficultySummary;
+  tasksProgress?: Record<string, TaskProgressEntry>;
+}
+
+const { microSkills, mastery, summary, tasksProgress = {} } = Astro.props;
+
+const defaultSkill: MicroSkillStat =
+  microSkills.find((s) => s.solved > 0) ??
+  microSkills.find((s) => s.id === 'cond-bayes') ??
+  microSkills[0];
+const selectedSkillId: MicroSkillId = defaultSkill?.id ?? 'ml-paradigms';
+
+const defaultTopic =
+  mastery.find((m) => m.tasksSolved > 0) ?? mastery[0];
+const selectedTopicId = defaultTopic?.topic.id ?? 'ml-basics';
+
+const microGraphSvg = buildMicroSkillGraphSvg(microSkills, selectedSkillId);
+const radarSvg = buildSkillRadarSvg(mastery, selectedTopicId);
+
+const TIER_LABEL: Record<MicroSkillStat['skillTier'], string> = {
+  empty: 'не начато',
+  start: 'старт',
+  mid: 'в процессе',
+  strong: 'уверенно',
+  master: 'мастер',
+};
+
+const skillMap = new Map(microSkills.map((s) => [s.id, s]));
+
+const serializedSkills = microSkills.map((s) => ({
+  id: s.id,
+  cluster: s.cluster,
+  clusterTitle: SKILL_CLUSTER_MAP[s.cluster].shortTitle,
+  col: s.col,
+  title: s.title,
+  shortTitle: s.shortTitle,
+  description: s.description,
+  solved: s.solved,
+  total: s.total,
+  weightedPoints: s.weightedPoints,
+  weightedMax: s.weightedMax,
+  weightedPct: s.weightedPct,
+  skillTier: s.skillTier,
+  tierLabel: TIER_LABEL[s.skillTier],
+  recommendedDiff: s.recommendedDiff,
+  recommendedDiffLabel: DIFFICULTY_LABEL[s.recommendedDiff],
+  byDiff: s.byDiff,
+  prereqs: s.prereqs.map((pid) => ({
+    id: pid,
+    shortTitle: skillMap.get(pid)?.shortTitle ?? pid,
+  })),
+  unlocks: s.unlocks.map((uid) => ({
+    id: uid,
+    shortTitle: skillMap.get(uid)?.shortTitle ?? uid,
+  })),
+  taskIds: s.taskIds,
+}));
+
+const DIFF_SHORT: Record<TaskDifficulty, string> = {
+  base: 'база',
+  mid: 'сред.',
+  olymp: 'олимп',
+};
+
+const taskMeta = Object.fromEntries(
+  TASK_BANK.map((t) => [
+    t.id,
+    {
+      title: t.title,
+      diff: t.difficulty,
+      diffLabel: DIFFICULTY_LABEL[t.difficulty],
+      diffShort: DIFF_SHORT[t.difficulty],
+      solved: Boolean(tasksProgress[t.id]?.solved),
+    },
+  ]),
+) as Record<
+  string,
+  {
+    title: string;
+    diff: TaskDifficulty;
+    diffLabel: string;
+    diffShort: string;
+    solved: boolean;
+  }
+>;
+
+const serializedTopics = mastery.map((m) => ({
+  id: m.topic.id,
+  title: m.topic.title,
+  shortTitle: m.topic.shortTitle,
+  description: m.topic.description,
+  tasksSolved: m.tasksSolved,
+  tasksTotal: m.tasksTotal,
+  lessonsDone: m.lessonsDone,
+  lessonsTotal: m.lessonsTotal,
+  mistakesCount: m.mistakesCount,
+  weightedPoints: m.weightedPoints,
+  weightedMax: m.weightedMax,
+  weightedPct: m.weightedPct,
+  skillTier: m.skillTier,
+  tierLabel: TIER_LABEL[m.skillTier],
+  recommendedDiff: m.recommendedDiff,
+  recommendedDiffLabel: DIFFICULTY_LABEL[m.recommendedDiff],
+  byDiff: m.byDiff,
+}));
+
+const pct = (s: number, t: number) => (t > 0 ? Math.round((s / t) * 100) : 0);
+
+const defaultTaskPreview = (defaultSkill?.taskIds ?? [])
+  .map((tid) => ({ id: tid, ...taskMeta[tid] }))
+  .filter((t) => Boolean(t.title))
+  .slice(0, 4);
+const defaultExtraTasks = Math.max(0, (defaultSkill?.taskIds.length ?? 0) - 4);
+---
+
+<section class="surface sm-win" aria-label="Карта навыков">
+  <div class="sm-panel-head">
+    <h2 class="sm-panel-title">Карта навыков</h2>
+  </div>
+  <div
+    class="sm-root"
+    data-sm-root
+    data-selected={selectedSkillId}
+    data-selected-topic={selectedTopicId}
+    data-skills={JSON.stringify(serializedSkills)}
+    data-task-meta={JSON.stringify(taskMeta)}
+    data-topics={JSON.stringify(serializedTopics)}
+  >
+    <div class="sm-head">
+      <div class="sm-summary">
+        <div class="sm-index-line">
+          <span class="mono muted sm-kicker">общий прогресс</span>
+          <strong class="sm-index-val">{summary.weightedPct}%</strong>
+          <span class="mono muted sm-pts">
+            {summary.weightedPoints}/{summary.weightedMax} очк.
+          </span>
+          <span class="mono muted sm-weights">(×1 / ×2 / ×3)</span>
+        </div>
+
+        <div class="sm-diff-chips">
+          <span class="chip mono sm-diff-chip is-base">
+            база {summary.byDiff.base.solved}/{summary.byDiff.base.total}
+          </span>
+          <span class="chip mono sm-diff-chip is-mid">
+            средний {summary.byDiff.mid.solved}/{summary.byDiff.mid.total}
+          </span>
+          <span class="chip mono sm-diff-chip is-olymp">
+            олимп {summary.byDiff.olymp.solved}/{summary.byDiff.olymp.total}
+          </span>
+        </div>
+      </div>
+
+      <div class="sm-tabs" role="tablist" aria-label="Режим карты знаний">
+        <button
+          type="button"
+          role="tab"
+          class="sm-tab"
+          data-sm-tab="radar"
+          aria-selected="true"
+          aria-controls="sm-view-radar"
+        >
+          Радар по темам
+        </button>
+        <button
+          type="button"
+          role="tab"
+          class="sm-tab"
+          data-sm-tab="graph"
+          aria-selected="false"
+          aria-controls="sm-view-graph"
+        >
+          Граф микронавыков
+        </button>
+      </div>
+    </div>
+
+    <!-- ============================================================
+         ТАБ 2: Интерактивное созвездие микронавыков (Obsidian)
+         ============================================================ -->
+    <div class="sm-view" id="sm-view-graph" data-sm-view="graph" hidden>
+      <div class="sm-toolbar">
+        <div class="sm-clusters" role="group" aria-label="Фильтр по кластерам микронавыков">
+          <button
+            type="button"
+            class="sm-cluster-pill is-active"
+            data-sm-cluster-btn="all"
+            aria-pressed="true"
+          >
+            Все ({microSkills.length})
+          </button>
+          {SKILL_CLUSTERS.map((cl) => {
+            const cnt = microSkills.filter((s) => s.cluster === cl.id).length;
+            return (
+              <button
+                type="button"
+                class={`sm-cluster-pill sm-cl-${cl.id}`}
+                data-sm-cluster-btn={cl.id}
+                data-sm-cluster-col={String(cl.col)}
+                aria-pressed="false"
+              >
+                <span class="sm-cl-dot" aria-hidden="true"></span>
+                {cl.shortTitle} <span class="mono muted">({cnt})</span>
+              </button>
+            );
+          })}
+        </div>
+
+        <div class="sm-toolbar-end">
+          <div class="sm-zoom-bar" aria-label="Масштаб и сброс графа">
+            <button type="button" class="sm-zoom-btn mono" data-sm-zoom-out aria-label="Уменьшить">
+              −
+            </button>
+            <span class="sm-zoom-val mono" data-sm-zoom-val>100%</span>
+            <button type="button" class="sm-zoom-btn mono" data-sm-zoom-in aria-label="Увеличить">
+              +
+            </button>
+            <button type="button" class="sm-zoom-reset mono" data-sm-zoom-reset>
+              Сброс
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <div class="sm-viewport sm-canvas" data-sm-viewport>
+        <Fragment set:html={microGraphSvg} />
+        <div class="sm-hud-hint mono" aria-hidden="true">
+          колёсико — зум · тяните узлы или фон
+        </div>
+      </div>
+
+      <div class="sm-legend">
+        <span class="sm-leg-item"><i class="sw is-olymp"></i> выбран</span>
+        <span class="sm-leg-item"><i class="sw is-cyan"></i> пререквизит</span>
+        <span class="sm-leg-item"><i class="sw is-mid"></i> открывает дальше</span>
+        <span class="sm-leg-item"><i class="sw is-base"></i> изучено</span>
+        <span class="mono muted sm-leg-hint">
+          Кольцо вокруг узла — взвешенный прогресс (×1 / ×2 / ×3).
+        </span>
+      </div>
+
+      {defaultSkill && (
+        <aside class="sm-inspector" data-sm-inspector aria-live="polite">
+          <div class="sm-ins-main">
+            <div class="sm-ins-badges">
+              <span class="chip mono" data-sm-cluster-pill>
+                {SKILL_CLUSTER_MAP[defaultSkill.cluster].title}
+              </span>
+              <span class={`chip mono sm-tier-badge is-${defaultSkill.skillTier}`} data-sm-tier-badge>
+                {TIER_LABEL[defaultSkill.skillTier]}
+              </span>
+              <span class="mono muted sm-ins-pts" data-sm-ins-stats>
+                решено {defaultSkill.solved}/{defaultSkill.total} · {defaultSkill.weightedPoints}/{defaultSkill.weightedMax} оч.
+              </span>
+            </div>
+
+            <div class="sm-ins-top">
+              <h3 class="sm-ins-title" data-sm-ins-title>{defaultSkill.title}</h3>
+              <span class="sm-ins-pct mono" data-sm-ins-pct>{defaultSkill.weightedPct}%</span>
+            </div>
+
+            <p class="muted sm-ins-desc" data-sm-ins-desc>{defaultSkill.description}</p>
+
+            <div class="sm-diff-list">
+              <a
+                href={`/tasks?skill=${defaultSkill.id}&difficulty=base`}
+                class:list={['sm-diff-row is-base', { 'is-na': defaultSkill.byDiff.base.total === 0 }]}
+                data-sm-diff-link="base"
+              >
+                <span class="sm-diff-name mono">База ×1</span>
+                <progress
+                  class="sm-diff-bar"
+                  data-sm-diff-bar="base"
+                  value={pct(defaultSkill.byDiff.base.solved, defaultSkill.byDiff.base.total)}
+                  max="100"
+                ></progress>
+                <span class="sm-diff-cnt mono" data-sm-diff-cnt="base">
+                  {defaultSkill.byDiff.base.solved}/{defaultSkill.byDiff.base.total}
+                </span>
+              </a>
+
+              <a
+                href={`/tasks?skill=${defaultSkill.id}&difficulty=mid`}
+                class:list={['sm-diff-row is-mid', { 'is-na': defaultSkill.byDiff.mid.total === 0 }]}
+                data-sm-diff-link="mid"
+              >
+                <span class="sm-diff-name mono">Средний ×2</span>
+                <progress
+                  class="sm-diff-bar"
+                  data-sm-diff-bar="mid"
+                  value={pct(defaultSkill.byDiff.mid.solved, defaultSkill.byDiff.mid.total)}
+                  max="100"
+                ></progress>
+                <span class="sm-diff-cnt mono" data-sm-diff-cnt="mid">
+                  {defaultSkill.byDiff.mid.solved}/{defaultSkill.byDiff.mid.total}
+                </span>
+              </a>
+
+              <a
+                href={`/tasks?skill=${defaultSkill.id}&difficulty=olymp`}
+                class:list={['sm-diff-row is-olymp', { 'is-na': defaultSkill.byDiff.olymp.total === 0 }]}
+                data-sm-diff-link="olymp"
+              >
+                <span class="sm-diff-name mono">Олимп. ×3</span>
+                <progress
+                  class="sm-diff-bar"
+                  data-sm-diff-bar="olymp"
+                  value={pct(defaultSkill.byDiff.olymp.solved, defaultSkill.byDiff.olymp.total)}
+                  max="100"
+                ></progress>
+                <span class="sm-diff-cnt mono" data-sm-diff-cnt="olymp">
+                  {defaultSkill.byDiff.olymp.solved}/{defaultSkill.byDiff.olymp.total}
+                </span>
+              </a>
+            </div>
+
+            <div class="sm-ins-actions">
+              <a
+                href={`/tasks?skill=${defaultSkill.id}`}
+                class="btn primary sm-ins-cta"
+                data-sm-go-skill
+              >
+                Тренировать «{defaultSkill.shortTitle}» →
+              </a>
+              <a
+                href={`/tasks?skill=${defaultSkill.id}&difficulty=${defaultSkill.recommendedDiff}`}
+                class="btn sm-ins-rec"
+                data-sm-go-rec
+              >
+                Следующий шаг: {DIFFICULTY_LABEL[defaultSkill.recommendedDiff]} →
+              </a>
+            </div>
+          </div>
+
+          <div class="sm-ins-relations">
+            <div class="sm-rel-group">
+              <div class="sm-rel-lbl mono muted">база для узла</div>
+              <div class="sm-rel-chips" data-sm-prereq-list>
+                {defaultSkill.prereqs.length > 0 ? (
+                  defaultSkill.prereqs.map((pid) => (
+                    <button type="button" class="sm-rel-chip is-prereq" data-sm-jump={pid}>
+                      ← {skillMap.get(pid)?.shortTitle ?? pid}
+                    </button>
+                  ))
+                ) : (
+                  <span class="mono muted sm-rel-empty">стартовый узел ветки</span>
+                )}
+              </div>
+            </div>
+
+            <div class="sm-rel-group">
+              <div class="sm-rel-lbl mono muted">открывает дальше</div>
+              <div class="sm-rel-chips" data-sm-unlock-list>
+                {defaultSkill.unlocks.length > 0 ? (
+                  defaultSkill.unlocks.map((uid) => (
+                    <button type="button" class="sm-rel-chip is-unlock" data-sm-jump={uid}>
+                      {skillMap.get(uid)?.shortTitle ?? uid} →
+                    </button>
+                  ))
+                ) : (
+                  <span class="mono muted sm-rel-empty">итоговый узел ветки</span>
+                )}
+              </div>
+            </div>
+
+            <div class="sm-rel-group">
+              <div class="sm-rel-lbl mono muted">задачи с этим микронавыком</div>
+              <div class="sm-task-chips" data-sm-task-list>
+                {defaultTaskPreview.map((t) => (
+                  <a
+                    href={`/tasks?task=${t.id}`}
+                    class:list={['sm-task-chip', { 'is-solved': t.solved }]}
+                  >
+                    <span class={`sm-task-diff is-${t.diff} mono`}>{t.diffShort}</span>
+                    <span class="sm-task-name">{t.title}</span>
+                    <span class:list={['mono', t.solved ? 'sm-task-ok' : 'sm-task-go']}>
+                      {t.solved ? '✓' : '→'}
+                    </span>
+                  </a>
+                ))}
+                {defaultExtraTasks > 0 && (
+                  <a href={`/tasks?skill=${defaultSkill.id}`} class="sm-task-more mono">
+                    Показать ещё {defaultExtraTasks} в тренажёре →
+                  </a>
+                )}
+              </div>
+            </div>
+          </div>
+        </aside>
+      )}
+    </div>
+
+    <!-- ============================================================
+         ТАБ 1: Радар по 8 темам + инспектор темы
+         ============================================================ -->
+    <div class="sm-view" id="sm-view-radar" data-sm-view="radar">
+      <div class="sm-radar-layout">
+        <div class="sm-canvas sm-radar-box">
+          <Fragment set:html={radarSvg} />
+          <div class="sm-legend">
+            <span class="sm-leg-item"><i class="sw is-olymp"></i> взвешенный балл (×1/×2/×3)</span>
+            <span class="sm-leg-item"><i class="sw is-base"></i> база %</span>
+            <span class="sm-leg-item"><i class="sw is-cyan"></i> олимп. %</span>
+          </div>
+        </div>
+
+        {defaultTopic && (
+          <aside class="sm-inspector sm-inspector-topic" data-sm-radar-inspector aria-live="polite">
+            <div class="sm-ins-main">
+              <div class="sm-ins-badges">
+                <span class={`chip mono sm-tier-badge is-${defaultTopic.skillTier}`} data-sm-r-tier>
+                  {TIER_LABEL[defaultTopic.skillTier]}
+                </span>
+                <span class="chip mono" data-sm-r-tasks>
+                  задач {defaultTopic.tasksSolved}/{defaultTopic.tasksTotal}
+                </span>
+                {defaultTopic.lessonsTotal > 0 && (
+                  <span class="chip mono" data-sm-r-lessons>
+                    уроков {defaultTopic.lessonsDone}/{defaultTopic.lessonsTotal}
+                  </span>
+                )}
+              </div>
+
+              <div class="sm-ins-top">
+                <h3 class="sm-ins-title" data-sm-r-title>{defaultTopic.topic.title}</h3>
+                <span class="sm-ins-pct mono" data-sm-r-pct>{defaultTopic.weightedPct}%</span>
+              </div>
+
+              <p class="muted sm-ins-desc" data-sm-r-desc>{defaultTopic.topic.description}</p>
+
+              <div class="sm-diff-list">
+                <a
+                  href={`/tasks?topic=${defaultTopic.topic.id}&difficulty=base`}
+                  class="sm-diff-row is-base"
+                  data-sm-r-diff-link="base"
+                >
+                  <span class="sm-diff-name mono">База ×1</span>
+                  <progress
+                    class="sm-diff-bar"
+                    data-sm-r-diff-bar="base"
+                    value={pct(defaultTopic.byDiff.base.solved, defaultTopic.byDiff.base.total)}
+                    max="100"
+                  ></progress>
+                  <span class="sm-diff-cnt mono" data-sm-r-diff-cnt="base">
+                    {defaultTopic.byDiff.base.solved}/{defaultTopic.byDiff.base.total}
+                  </span>
+                </a>
+
+                <a
+                  href={`/tasks?topic=${defaultTopic.topic.id}&difficulty=mid`}
+                  class="sm-diff-row is-mid"
+                  data-sm-r-diff-link="mid"
+                >
+                  <span class="sm-diff-name mono">Средний ×2</span>
+                  <progress
+                    class="sm-diff-bar"
+                    data-sm-r-diff-bar="mid"
+                    value={pct(defaultTopic.byDiff.mid.solved, defaultTopic.byDiff.mid.total)}
+                    max="100"
+                  ></progress>
+                  <span class="sm-diff-cnt mono" data-sm-r-diff-cnt="mid">
+                    {defaultTopic.byDiff.mid.solved}/{defaultTopic.byDiff.mid.total}
+                  </span>
+                </a>
+
+                <a
+                  href={`/tasks?topic=${defaultTopic.topic.id}&difficulty=olymp`}
+                  class="sm-diff-row is-olymp"
+                  data-sm-r-diff-link="olymp"
+                >
+                  <span class="sm-diff-name mono">Олимп. ×3</span>
+                  <progress
+                    class="sm-diff-bar"
+                    data-sm-r-diff-bar="olymp"
+                    value={pct(defaultTopic.byDiff.olymp.solved, defaultTopic.byDiff.olymp.total)}
+                    max="100"
+                  ></progress>
+                  <span class="sm-diff-cnt mono" data-sm-r-diff-cnt="olymp">
+                    {defaultTopic.byDiff.olymp.solved}/{defaultTopic.byDiff.olymp.total}
+                  </span>
+                </a>
+              </div>
+
+              <div class="sm-ins-actions">
+                <a
+                  href={`/tasks?topic=${defaultTopic.topic.id}`}
+                  class="btn primary sm-ins-cta"
+                  data-sm-r-go-topic
+                >
+                  Открыть «{defaultTopic.topic.shortTitle}» →
+                </a>
+                <a
+                  href={`/tasks?topic=${defaultTopic.topic.id}&difficulty=${defaultTopic.recommendedDiff}`}
+                  class="btn sm-ins-rec"
+                  data-sm-r-go-rec
+                >
+                  Следующий шаг: {DIFFICULTY_LABEL[defaultTopic.recommendedDiff]} →
+                </a>
+              </div>
+            </div>
+          </aside>
+        )}
+      </div>
+    </div>
+  </div>
+</section>
+
+<script is:inline>
+  (() => {
+    document.querySelectorAll('[data-sm-root]').forEach((root) => {
+      if (!(root instanceof HTMLElement) || root.dataset.smBound === '1') return;
+      root.dataset.smBound = '1';
+
+      let skills = [];
+      let taskMeta = {};
+      let topics = [];
+      try {
+        skills = JSON.parse(root.dataset.skills || '[]') || [];
+      } catch {}
+      try {
+        taskMeta = JSON.parse(root.dataset.taskMeta || '{}') || {};
+      } catch {}
+      try {
+        topics = JSON.parse(root.dataset.topics || '[]') || [];
+      } catch {}
+
+      const skillMap = new Map(skills.map((s) => [s.id, s]));
+      const topicMap = new Map(topics.map((t) => [t.id, t]));
+
+      const tabs = Array.from(root.querySelectorAll('[data-sm-tab]'));
+      const views = Array.from(root.querySelectorAll('[data-sm-view]'));
+
+      // Canvas DOM
+      const viewport = root.querySelector('[data-sm-viewport]');
+      const microSvg = viewport ? viewport.querySelector('svg.sm-svg-micro') : null;
+      const worldEl = microSvg ? microSvg.querySelector('[data-sm-world]') : null;
+      const microNodes = microSvg
+        ? Array.from(microSvg.querySelectorAll('[data-sm-node]'))
+        : [];
+      const microEdges = microSvg
+        ? Array.from(microSvg.querySelectorAll('[data-edge-from]'))
+        : [];
+      const clusterHdrs = microSvg
+        ? Array.from(microSvg.querySelectorAll('[data-sm-cluster-hdr]'))
+        : [];
+      const clusterBtns = Array.from(root.querySelectorAll('[data-sm-cluster-btn]'));
+
+      const zoomInBtn = root.querySelector('[data-sm-zoom-in]');
+      const zoomOutBtn = root.querySelector('[data-sm-zoom-out]');
+      const zoomValEl = root.querySelector('[data-sm-zoom-val]');
+      const zoomResetBtn = root.querySelector('[data-sm-zoom-reset]');
+
+      // Инспектор микронавыка
+      const elTitle = root.querySelector('[data-sm-ins-title]');
+      const elPct = root.querySelector('[data-sm-ins-pct]');
+      const elDesc = root.querySelector('[data-sm-ins-desc]');
+      const elTier = root.querySelector('[data-sm-tier-badge]');
+      const elClusterPill = root.querySelector('[data-sm-cluster-pill]');
+      const elStats = root.querySelector('[data-sm-ins-stats]');
+      const elGoSkill = root.querySelector('[data-sm-go-skill]');
+      const elGoRec = root.querySelector('[data-sm-go-rec]');
+      const elPrereqs = root.querySelector('[data-sm-prereq-list]');
+      const elUnlocks = root.querySelector('[data-sm-unlock-list]');
+      const elTasks = root.querySelector('[data-sm-task-list]');
+
+      // Радар по темам DOM
+      const radarNodes = Array.from(root.querySelectorAll('[data-sm-view="radar"] [data-sm-node]'));
+      const radarSpokes = Array.from(root.querySelectorAll('[data-sm-spoke]'));
+      const elRTitle = root.querySelector('[data-sm-r-title]');
+      const elRPct = root.querySelector('[data-sm-r-pct]');
+      const elRDesc = root.querySelector('[data-sm-r-desc]');
+      const elRTier = root.querySelector('[data-sm-r-tier]');
+      const elRTasks = root.querySelector('[data-sm-r-tasks]');
+      const elRLessons = root.querySelector('[data-sm-r-lessons]');
+      const elRGoTopic = root.querySelector('[data-sm-r-go-topic]');
+      const elRGoRec = root.querySelector('[data-sm-r-go-rec]');
+
+      const pct = (s, t) => (t > 0 ? Math.round((s / t) * 100) : 0);
+
+      let activeSkillId = root.dataset.selected || skills[0]?.id || 'cond-bayes';
+      let neighborFocus = false;
+      let hoverNodeId = null;
+      let activeCluster = 'all';
+
+      // ================================================================
+      // Камера (coalesced rAF) и мягкие пружины на кружках
+      // ================================================================
+      const MIN_ZOOM = 0.45;
+      const MAX_ZOOM = 2.6;
+      const cam = { x: 0, y: 0, scale: 1 };
+      let camDirty = false;
+      let camAnim = null;
+      let resetAnim = null;
+
+      const physNodes = microNodes
+        .map((el) => {
+          const id = el.getAttribute('data-sm-node') || '';
+          const cluster = el.getAttribute('data-sm-cluster') || '';
+          const x = parseFloat(el.getAttribute('data-x') || '0') || 0;
+          const y = parseFloat(el.getAttribute('data-y') || '0') || 0;
+          const r = parseFloat(el.getAttribute('data-r') || '16') || 16;
+          return {
+            id,
+            el,
+            cluster,
+            x,
+            y,
+            vx: 0,
+            vy: 0,
+            hx: x,
+            hy: y,
+            ox: x,
+            oy: y,
+            r,
+            lastDomX: x,
+            lastDomY: y,
+            edges: [],
+          };
+        })
+        .filter((n) => Boolean(n.id));
+
+      const physById = new Map(physNodes.map((n) => [n.id, n]));
+
+      const physEdges = microEdges
+        .map((el) => {
+          const fromId = el.getAttribute('data-edge-from') || '';
+          const toId = el.getAttribute('data-edge-to') || '';
+          const from = physById.get(fromId);
+          const to = physById.get(toId);
+          if (!from || !to) return null;
+          const restLen = Math.max(76, Math.hypot(to.ox - from.ox, to.oy - from.oy));
+          const edgeObj = { el, from, to, restLen };
+          from.edges.push(edgeObj);
+          to.edges.push(edgeObj);
+          return edgeObj;
+        })
+        .filter(Boolean);
+
+      const clusterMembersMap = new Map();
+      physNodes.forEach((n) => {
+        if (!clusterMembersMap.has(n.cluster)) clusterMembersMap.set(n.cluster, []);
+        clusterMembersMap.get(n.cluster).push(n);
+      });
+
+      const clusterHdrMap = new Map(
+        clusterHdrs.map((hdr) => [hdr.getAttribute('data-sm-cluster-hdr') || '', hdr]),
+      );
+
+      const updateEdgeLine = (e) => {
+        const dx = e.to.x - e.from.x;
+        const dy = e.to.y - e.from.y;
+        const dist = Math.hypot(dx, dy);
+        if (dist < 1) return;
+        const ux = dx / dist;
+        const uy = dy / dist;
+        e.el.setAttribute('x1', (e.from.x + ux * (e.from.r + 3)).toFixed(1));
+        e.el.setAttribute('y1', (e.from.y + uy * (e.from.r + 3)).toFixed(1));
+        e.el.setAttribute('x2', (e.to.x - ux * (e.to.r + 7)).toFixed(1));
+        e.el.setAttribute('y2', (e.to.y - uy * (e.to.r + 7)).toFixed(1));
+      };
+
+      const updateClusterCentroid = (cid) => {
+        const hdr = clusterHdrMap.get(cid);
+        const members = clusterMembersMap.get(cid);
+        if (!hdr || !members || members.length === 0) return;
+        let sx = 0;
+        let sy = 0;
+        for (let i = 0; i < members.length; i++) {
+          sx += members[i].x;
+          sy += members[i].y;
+        }
+        hdr.setAttribute(
+          'transform',
+          `translate(${(sx / members.length).toFixed(1)} ${(sy / members.length).toFixed(1)})`,
+        );
+      };
+
+      const clientToSvg = (cx, cy) => {
+        if (microSvg instanceof SVGSVGElement) {
+          try {
+            const ctm = microSvg.getScreenCTM();
+            if (ctm && typeof microSvg.createSVGPoint === 'function') {
+              const pt = microSvg.createSVGPoint();
+              pt.x = cx;
+              pt.y = cy;
+              const out = pt.matrixTransform(ctm.inverse());
+              if (Number.isFinite(out.x) && Number.isFinite(out.y)) {
+                return { x: out.x, y: out.y };
+              }
+            }
+          } catch {}
+          const rect = microSvg.getBoundingClientRect();
+          if (rect.width > 0 && rect.height > 0) {
+            return {
+              x: ((cx - rect.left) / rect.width) * 1264,
+              y: ((cy - rect.top) / rect.height) * 644,
+            };
+          }
+        }
+        return { x: 632, y: 322 };
+      };
+
+      const svgToWorld = (sx, sy) => ({
+        x: (sx - cam.x) / cam.scale,
+        y: (sy - cam.y) / cam.scale,
+      });
+
+      const applyCameraImmediate = () => {
+        if (worldEl) {
+          const isIdentity =
+            Math.abs(cam.x) < 0.05 &&
+            Math.abs(cam.y) < 0.05 &&
+            Math.abs(cam.scale - 1) < 0.001;
+          const tx = isIdentity
+            ? 'translate(0 0) scale(1)'
+            : `translate(${cam.x.toFixed(2)} ${cam.y.toFixed(2)}) scale(${cam.scale.toFixed(4)})`;
+          worldEl.setAttribute('transform', tx);
+        }
+        if (zoomValEl) {
+          zoomValEl.textContent = `${Math.round(cam.scale * 100)}%`;
+        }
+        camDirty = false;
+      };
+
+      let dragMode = null; // 'node' | 'pan' | 'pinch' | null
+      let dragNode = null;
+      let nodeDragDirty = false;
+      let pendingNodeWorld = { x: 0, y: 0 };
+      let physicsActive = false;
+      let physicsRaf = 0;
+
+      const syncInteractingClass = () => {
+        if (!(viewport instanceof HTMLElement)) return;
+        const on = Boolean(dragMode || camAnim || resetAnim);
+        viewport.classList.toggle('is-interacting', on);
+      };
+
+      const ensureLoop = () => {
+        if (physicsRaf) return;
+        physicsRaf = requestAnimationFrame(stepLoop);
+      };
+
+      const zoomAt = (nextScale, sx = 632, sy = 322, immediate = false) => {
+        camAnim = null;
+        const clamped = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, nextScale));
+        const ratio = clamped / cam.scale;
+        cam.x = sx - (sx - cam.x) * ratio;
+        cam.y = sy - (sy - cam.y) * ratio;
+        cam.scale = clamped;
+        if (immediate) {
+          applyCameraImmediate();
+        } else {
+          camDirty = true;
+          ensureLoop();
+        }
+      };
+
+      const animateCameraTo = (tx, ty, ts, durationMs = 240) => {
+        camAnim = {
+          sx: cam.x,
+          sy: cam.y,
+          ss: cam.scale,
+          tx,
+          ty,
+          ts: Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, ts)),
+          start: performance.now(),
+          duration: durationMs,
+        };
+        syncInteractingClass();
+        ensureLoop();
+      };
+
+      const stepLoop = (now) => {
+        physicsRaf = 0;
+        let keepRunning = false;
+
+        // 1. Плавный полёт камеры
+        if (camAnim) {
+          const t = Math.min(1, (now - camAnim.start) / camAnim.duration);
+          const ease = 1 - Math.pow(1 - t, 3);
+          cam.x = camAnim.sx + (camAnim.tx - camAnim.sx) * ease;
+          cam.y = camAnim.sy + (camAnim.ty - camAnim.sy) * ease;
+          cam.scale = camAnim.ss + (camAnim.ts - camAnim.ss) * ease;
+          camDirty = true;
+          if (t >= 1) {
+            cam.x = camAnim.tx;
+            cam.y = camAnim.ty;
+            cam.scale = camAnim.ts;
+            camAnim = null;
+            syncInteractingClass();
+          } else {
+            keepRunning = true;
+          }
+        }
+
+        if (camDirty) {
+          applyCameraImmediate();
+        }
+
+        // 2. Плавный возврат кружков при нажатии «Сброс»
+        if (resetAnim) {
+          const t = Math.min(1, (now - resetAnim.start) / resetAnim.duration);
+          const ease = 1 - Math.pow(1 - t, 3);
+          const touchedEdges = new Set();
+          const touchedClusters = new Set();
+
+          for (let i = 0; i < physNodes.length; i++) {
+            const n = physNodes[i];
+            const snap = resetAnim.snapshots[i];
+            n.x = snap.x + (n.ox - snap.x) * ease;
+            n.y = snap.y + (n.oy - snap.y) * ease;
+            n.hx = n.ox;
+            n.hy = n.oy;
+            n.vx = 0;
+            n.vy = 0;
+            if (Math.abs(n.x - n.lastDomX) > 0.08 || Math.abs(n.y - n.lastDomY) > 0.08) {
+              n.lastDomX = n.x;
+              n.lastDomY = n.y;
+              n.el.setAttribute('transform', `translate(${n.x.toFixed(1)} ${n.y.toFixed(1)})`);
+              for (let k = 0; k < n.edges.length; k++) touchedEdges.add(n.edges[k]);
+              touchedClusters.add(n.cluster);
+            }
+          }
+          touchedEdges.forEach(updateEdgeLine);
+          touchedClusters.forEach(updateClusterCentroid);
+
+          if (t >= 1) {
+            resetAnim = null;
+            physicsActive = false;
+            syncInteractingClass();
+          } else {
+            keepRunning = true;
+          }
+        } else if (physicsActive || (dragMode === 'node' && nodeDragDirty)) {
+          // 3. Мягкие обсидиановские пружины (только грязные узлы/связи)
+          if (dragNode && nodeDragDirty) {
+            dragNode.x = pendingNodeWorld.x;
+            dragNode.y = pendingNodeWorld.y;
+            dragNode.vx = 0;
+            dragNode.vy = 0;
+            nodeDragDirty = false;
+            physicsActive = true;
+          }
+
+          const len = physNodes.length;
+          for (let i = 0; i < physEdges.length; i++) {
+            const e = physEdges[i];
+            const dx = e.to.x - e.from.x;
+            const dy = e.to.y - e.from.y;
+            const dist = Math.hypot(dx, dy) || 1;
+            const diff = dist - e.restLen;
+            const force = (diff / dist) * 0.0055;
+            const fx = dx * force;
+            const fy = dy * force;
+            if (e.from !== dragNode) {
+              e.from.vx += fx;
+              e.from.vy += fy;
+            }
+            if (e.to !== dragNode) {
+              e.to.vx -= fx;
+              e.to.vy -= fy;
+            }
+          }
+
+          // Мягкое раздвигание только если кружки сильно приблизились (< 108px)
+          for (let i = 0; i < len; i++) {
+            const a = physNodes[i];
+            for (let j = i + 1; j < len; j++) {
+              const b = physNodes[j];
+              const dx = b.x - a.x;
+              const dy = b.y - a.y;
+              const dist = Math.hypot(dx, dy);
+              if (dist > 0.1 && dist < 108) {
+                const force = ((108 - dist) / dist) * 0.006;
+                const fx = dx * force;
+                const fy = dy * force;
+                if (a !== dragNode) {
+                  a.vx -= fx;
+                  a.vy -= fy;
+                }
+                if (b !== dragNode) {
+                  b.vx += fx;
+                  b.vy += fy;
+                }
+              }
+            }
+          }
+
+          let maxSpeed = 0;
+          const touchedEdges = new Set();
+          const touchedClusters = new Set();
+
+          for (let i = 0; i < len; i++) {
+            const n = physNodes[i];
+            if (n !== dragNode) {
+              n.vx += (n.hx - n.x) * 0.0045;
+              n.vy += (n.hy - n.y) * 0.0045;
+              n.vx *= 0.89;
+              n.vy *= 0.89;
+              n.x += n.vx;
+              n.y += n.vy;
+              const spd = Math.hypot(n.vx, n.vy);
+              if (spd > maxSpeed) maxSpeed = spd;
+            }
+
+            if (Math.abs(n.x - n.lastDomX) > 0.08 || Math.abs(n.y - n.lastDomY) > 0.08) {
+              n.lastDomX = n.x;
+              n.lastDomY = n.y;
+              n.el.setAttribute('transform', `translate(${n.x.toFixed(1)} ${n.y.toFixed(1)})`);
+              for (let k = 0; k < n.edges.length; k++) touchedEdges.add(n.edges[k]);
+              touchedClusters.add(n.cluster);
+            }
+          }
+
+          touchedEdges.forEach(updateEdgeLine);
+          touchedClusters.forEach(updateClusterCentroid);
+
+          if (dragNode || maxSpeed > 0.05) {
+            keepRunning = true;
+          } else {
+            physicsActive = false;
+          }
+        }
+
+        if (keepRunning) {
+          physicsRaf = requestAnimationFrame(stepLoop);
+        }
+      };
+
+      // ================================================================
+      // Подсветка соседства + инспектор
+      // ================================================================
+      const renderGraphHighlight = () => {
+        const current = skillMap.get(activeSkillId);
+        const prereqSet = new Set((current?.prereqs || []).map((x) => x.id));
+        const unlockSet = new Set((current?.unlocks || []).map((x) => x.id));
+
+        const hoverSkill = hoverNodeId ? skillMap.get(hoverNodeId) : null;
+        const hoverNeighborSet = hoverSkill
+          ? new Set([
+              hoverSkill.id,
+              ...hoverSkill.prereqs.map((x) => x.id),
+              ...hoverSkill.unlocks.map((x) => x.id),
+            ])
+          : null;
+
+        if (microSvg) {
+          microSvg.classList.toggle('has-focus', neighborFocus);
+          microSvg.classList.toggle('has-cluster', activeCluster !== 'all');
+        }
+
+        microNodes.forEach((node) => {
+          const nid = node.getAttribute('data-sm-node') || '';
+          const ncl = node.getAttribute('data-sm-cluster') || '';
+          const isSel = nid === activeSkillId;
+          const isPre = neighborFocus && prereqSet.has(nid);
+          const isUnl = neighborFocus && unlockSet.has(nid);
+          const isNeighborDim = neighborFocus && !isSel && !isPre && !isUnl;
+          const isClusterDim = activeCluster !== 'all' && ncl !== activeCluster;
+
+          const isHover = hoverNodeId === nid;
+          const isHoverNbr = Boolean(hoverNeighborSet && hoverNeighborSet.has(nid) && !isHover);
+
+          node.classList.toggle('is-selected', isSel);
+          node.classList.toggle('is-prereq', isPre);
+          node.classList.toggle('is-unlock', isUnl);
+          node.classList.toggle('is-dim', isNeighborDim);
+          node.classList.toggle('is-cluster-dim', isClusterDim);
+          node.classList.toggle('is-cluster-match', activeCluster !== 'all' && ncl === activeCluster);
+          node.classList.toggle('is-hover', isHover);
+          node.classList.toggle('is-hover-nbr', isHoverNbr);
+          node.setAttribute('aria-pressed', isSel ? 'true' : 'false');
+        });
+
+        microEdges.forEach((edge) => {
+          const ef = edge.getAttribute('data-edge-from') || '';
+          const et = edge.getAttribute('data-edge-to') || '';
+          const touchesSel = ef === activeSkillId || et === activeSkillId;
+          const touchesHover = Boolean(hoverNodeId && (ef === hoverNodeId || et === hoverNodeId));
+          edge.classList.toggle('is-edge-hi', touchesSel);
+          edge.classList.toggle('is-hover-edge', touchesHover && !touchesSel);
+          edge.classList.toggle('is-edge-dim', neighborFocus && !touchesSel);
+
+          const baseMarker = edge.getAttribute('data-marker-base') || 'muted';
+          const markerUrl =
+            touchesSel || touchesHover
+              ? 'url(#sm-mg-arrow-hi)'
+              : baseMarker === 'done'
+                ? 'url(#sm-mg-arrow-done)'
+                : baseMarker === 'active'
+                  ? 'url(#sm-mg-arrow-active)'
+                  : 'url(#sm-mg-arrow)';
+          edge.setAttribute('marker-end', markerUrl);
+        });
+
+        clusterHdrs.forEach((hdr) => {
+          const hcl = hdr.getAttribute('data-sm-cluster-hdr') || '';
+          hdr.classList.toggle('is-active', activeCluster === hcl);
+          hdr.classList.toggle('is-dim', activeCluster !== 'all' && activeCluster !== hcl);
+        });
+      };
+
+      const renderRelChips = (container, items, kind) => {
+        if (!container) return;
+        container.textContent = '';
+        if (!items || items.length === 0) {
+          const emptySpan = document.createElement('span');
+          emptySpan.className = 'mono muted sm-rel-empty';
+          emptySpan.textContent =
+            kind === 'prereq' ? 'стартовый узел ветки' : 'итоговый узел ветки';
+          container.appendChild(emptySpan);
+          return;
+        }
+        items.forEach((item) => {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = `sm-rel-chip is-${kind}`;
+          btn.dataset.smJump = item.id;
+          btn.textContent =
+            kind === 'prereq' ? `← ${item.shortTitle}` : `${item.shortTitle} →`;
+          container.appendChild(btn);
+        });
+      };
+
+      const renderTaskList = (skill) => {
+        if (!elTasks) return;
+        elTasks.textContent = '';
+        const ids = skill.taskIds || [];
+        const preview = ids.slice(0, 4);
+        preview.forEach((tid) => {
+          const meta = taskMeta[tid];
+          if (!meta) return;
+          const a = document.createElement('a');
+          a.href = `/tasks?task=${tid}`;
+          a.className = `sm-task-chip${meta.solved ? ' is-solved' : ''}`;
+
+          const diffSpan = document.createElement('span');
+          diffSpan.className = `sm-task-diff is-${meta.diff} mono`;
+          diffSpan.textContent = meta.diffShort || meta.diffLabel;
+          a.appendChild(diffSpan);
+
+          const nameSpan = document.createElement('span');
+          nameSpan.className = 'sm-task-name';
+          nameSpan.textContent = meta.title;
+          a.appendChild(nameSpan);
+
+          const trailSpan = document.createElement('span');
+          trailSpan.className = `mono ${meta.solved ? 'sm-task-ok' : 'sm-task-go'}`;
+          trailSpan.textContent = meta.solved ? '✓' : '→';
+          a.appendChild(trailSpan);
+
+          elTasks.appendChild(a);
+        });
+
+        const extra = ids.length - preview.length;
+        if (extra > 0) {
+          const more = document.createElement('a');
+          more.href = `/tasks?skill=${skill.id}`;
+          more.className = 'sm-task-more mono';
+          more.textContent = `Показать ещё ${extra} в тренажёре →`;
+          elTasks.appendChild(more);
+        }
+      };
+
+      const selectSkill = (skillId, opts = {}) => {
+        const s = skillMap.get(skillId);
+        if (!s) return;
+
+        activeSkillId = s.id;
+        root.dataset.selected = s.id;
+        if (opts.focus === true) neighborFocus = true;
+        else if (opts.focus === false) neighborFocus = false;
+
+        renderGraphHighlight();
+
+        if (elTitle) elTitle.textContent = s.title;
+        if (elPct) elPct.textContent = `${s.weightedPct}%`;
+        if (elDesc) elDesc.textContent = s.description;
+        if (elClusterPill) elClusterPill.textContent = s.clusterTitle;
+        if (elTier) {
+          elTier.className = `chip mono sm-tier-badge is-${s.skillTier}`;
+          elTier.textContent = s.tierLabel;
+        }
+        if (elStats) {
+          elStats.textContent = `решено ${s.solved}/${s.total} · ${s.weightedPoints}/${s.weightedMax} оч.`;
+        }
+
+        ['base', 'mid', 'olymp'].forEach((diff) => {
+          const b = s.byDiff[diff];
+          const link = root.querySelector(`[data-sm-diff-link="${diff}"]`);
+          const bar = root.querySelector(`[data-sm-diff-bar="${diff}"]`);
+          const cnt = root.querySelector(`[data-sm-diff-cnt="${diff}"]`);
+          if (link instanceof HTMLAnchorElement) {
+            link.href = `/tasks?skill=${s.id}&difficulty=${diff}`;
+            link.classList.toggle('is-na', b.total === 0);
+          }
+          if (bar instanceof HTMLProgressElement) bar.value = pct(b.solved, b.total);
+          if (cnt) cnt.textContent = `${b.solved}/${b.total}`;
+        });
+
+        if (elGoSkill instanceof HTMLAnchorElement) {
+          elGoSkill.href = `/tasks?skill=${s.id}`;
+          elGoSkill.textContent = `Тренировать «${s.shortTitle}» →`;
+        }
+        if (elGoRec instanceof HTMLAnchorElement) {
+          elGoRec.href = `/tasks?skill=${s.id}&difficulty=${s.recommendedDiff}`;
+          elGoRec.textContent = `Следующий шаг: ${s.recommendedDiffLabel} →`;
+        }
+
+        renderRelChips(elPrereqs, s.prereqs, 'prereq');
+        renderRelChips(elUnlocks, s.unlocks, 'unlock');
+        renderTaskList(s);
+      };
+
+      // ================================================================
+      // Интерактив: панорамирование, мягкое таскание кружков, pinch, зум
+      // ================================================================
+      const activePointers = new Map();
+      let dragStartClient = { x: 0, y: 0 };
+      let dragStartSvg = { x: 0, y: 0 };
+      let dragStartNode = { x: 0, y: 0 };
+      let panLastSvg = { x: 0, y: 0 };
+      let dragMoved = false;
+      let pinchPrevDist = 0;
+      let pinchPrevMidSvg = { x: 632, y: 322 };
+      let lastPointerClickAt = 0;
+
+      if (viewport instanceof HTMLElement) {
+        viewport.addEventListener('pointerdown', (e) => {
+          if (e.pointerType === 'mouse') {
+            if (e.button !== 0) return;
+            activePointers.clear();
+          }
+
+          activePointers.set(e.pointerId, { clientX: e.clientX, clientY: e.clientY });
+          if (e.pointerType !== 'mouse') {
+            try {
+              viewport.setPointerCapture(e.pointerId);
+            } catch {}
+          }
+          camAnim = null;
+          resetAnim = null;
+
+          if (activePointers.size === 2) {
+            const pts = Array.from(activePointers.values());
+            pinchPrevDist = Math.hypot(pts[1].clientX - pts[0].clientX, pts[1].clientY - pts[0].clientY) || 1;
+            pinchPrevMidSvg = clientToSvg(
+              (pts[0].clientX + pts[1].clientX) / 2,
+              (pts[0].clientY + pts[1].clientY) / 2,
+            );
+            if (dragNode) dragNode.el.classList.remove('is-dragged');
+            dragMode = 'pinch';
+            dragNode = null;
+            dragMoved = true;
+            viewport.classList.remove('is-dragging-node');
+            viewport.classList.add('is-dragging');
+            syncInteractingClass();
+            return;
+          }
+
+          if (activePointers.size === 1) {
+            const p0 = clientToSvg(e.clientX, e.clientY);
+            const nodeEl = e.target instanceof Element ? e.target.closest('[data-sm-node]') : null;
+            dragStartClient = { x: e.clientX, y: e.clientY };
+            dragStartSvg = p0;
+            dragMoved = false;
+
+            if (nodeEl) {
+              const nid = nodeEl.getAttribute('data-sm-node') || '';
+              const target = physById.get(nid) || null;
+              if (target) {
+                dragMode = 'node';
+                dragNode = target;
+                dragStartNode = { x: target.x, y: target.y };
+                hoverNodeId = null;
+                viewport.classList.add('is-dragging-node');
+                syncInteractingClass();
+                return;
+              }
+            }
+
+            dragMode = 'pan';
+            dragNode = null;
+            panLastSvg = p0;
+            hoverNodeId = null;
+            viewport.classList.add('is-dragging');
+            syncInteractingClass();
+          }
+        });
+
+        window.addEventListener('pointermove', (e) => {
+          if (!activePointers.has(e.pointerId)) return;
+          activePointers.set(e.pointerId, { clientX: e.clientX, clientY: e.clientY });
+
+          if (activePointers.size === 2) {
+            const pts = Array.from(activePointers.values());
+            const dist = Math.hypot(pts[1].clientX - pts[0].clientX, pts[1].clientY - pts[0].clientY) || 1;
+            const midSvg = clientToSvg(
+              (pts[0].clientX + pts[1].clientX) / 2,
+              (pts[0].clientY + pts[1].clientY) / 2,
+            );
+            cam.x += midSvg.x - pinchPrevMidSvg.x;
+            cam.y += midSvg.y - pinchPrevMidSvg.y;
+            const factor = dist / Math.max(1, pinchPrevDist);
+            zoomAt(cam.scale * factor, midSvg.x, midSvg.y);
+            pinchPrevDist = dist;
+            pinchPrevMidSvg = midSvg;
+            dragMoved = true;
+            return;
+          }
+
+          if (!dragMoved && Math.hypot(e.clientX - dragStartClient.x, e.clientY - dragStartClient.y) > 5) {
+            dragMoved = true;
+            if (dragNode) dragNode.el.classList.add('is-dragged');
+          }
+
+          if (dragMode === 'node' && dragNode && dragMoved) {
+            const p = clientToSvg(e.clientX, e.clientY);
+            pendingNodeWorld = {
+              x: dragStartNode.x + (p.x - dragStartSvg.x) / cam.scale,
+              y: dragStartNode.y + (p.y - dragStartSvg.y) / cam.scale,
+            };
+            nodeDragDirty = true;
+            physicsActive = true;
+            ensureLoop();
+          } else if (dragMode === 'pan' && dragMoved) {
+            const p = clientToSvg(e.clientX, e.clientY);
+            cam.x += p.x - panLastSvg.x;
+            cam.y += p.y - panLastSvg.y;
+            panLastSvg = p;
+            camDirty = true;
+            ensureLoop();
+          }
+        });
+
+        const endPointer = (e) => {
+          const hadPointer = activePointers.has(e.pointerId);
+          activePointers.delete(e.pointerId);
+          if (e.pointerType !== 'mouse') {
+            try {
+              viewport.releasePointerCapture(e.pointerId);
+            } catch {}
+          }
+
+          if (activePointers.size > 0 || !hadPointer) return;
+
+          viewport.classList.remove('is-dragging', 'is-dragging-node');
+          if (dragNode) dragNode.el.classList.remove('is-dragged');
+
+          if (!dragMoved && e.type === 'pointerup') {
+            lastPointerClickAt = Date.now();
+            if (dragMode === 'node' && dragNode) {
+              const toggleOff = dragNode.id === activeSkillId && neighborFocus;
+              selectSkill(dragNode.id, { focus: !toggleOff });
+            } else if (dragMode === 'pan' && neighborFocus) {
+              neighborFocus = false;
+              renderGraphHighlight();
+            }
+          } else if (dragMoved && dragMode === 'node' && dragNode) {
+            // Фиксируем мягкий якорь там, где отпустили узел — он остаётся на месте
+            if (nodeDragDirty) {
+              dragNode.x = pendingNodeWorld.x;
+              dragNode.y = pendingNodeWorld.y;
+              dragNode.lastDomX = dragNode.x;
+              dragNode.lastDomY = dragNode.y;
+              dragNode.el.setAttribute('transform', `translate(${dragNode.x.toFixed(1)} ${dragNode.y.toFixed(1)})`);
+              dragNode.edges.forEach(updateEdgeLine);
+              updateClusterCentroid(dragNode.cluster);
+              nodeDragDirty = false;
+            }
+            dragNode.hx = dragNode.x;
+            dragNode.hy = dragNode.y;
+            dragNode.vx = 0;
+            dragNode.vy = 0;
+            physicsActive = true;
+            ensureLoop();
+          }
+
+          dragMode = null;
+          dragNode = null;
+          syncInteractingClass();
+        };
+
+        window.addEventListener('pointerup', endPointer);
+        window.addEventListener('pointercancel', endPointer);
+
+        viewport.addEventListener(
+          'wheel',
+          (e) => {
+            e.preventDefault();
+            const pt = clientToSvg(e.clientX, e.clientY);
+            const deltaPx =
+              e.deltaMode === 1 ? e.deltaY * 18 : e.deltaMode === 2 ? e.deltaY * 240 : e.deltaY;
+            const factor = Math.exp(-deltaPx * 0.0014);
+            zoomAt(cam.scale * factor, pt.x, pt.y);
+          },
+          { passive: false },
+        );
+      }
+
+      // Клавиатура, синтетический .click() и лёгкая подсветка наведения
+      microNodes.forEach((node) => {
+        const nid = node.getAttribute('data-sm-node') || '';
+        node.addEventListener('keydown', (e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            if (nid) selectSkill(nid, { focus: true });
+          }
+        });
+        node.addEventListener('click', () => {
+          if (Date.now() - lastPointerClickAt < 120) return;
+          if (nid) selectSkill(nid, { focus: !(nid === activeSkillId && neighborFocus) });
+        });
+        node.addEventListener('pointerenter', () => {
+          if (dragMode || activePointers.size > 0 || resetAnim || camAnim) return;
+          hoverNodeId = nid;
+          renderGraphHighlight();
+        });
+        node.addEventListener('pointerleave', () => {
+          if (dragMode || activePointers.size > 0) return;
+          if (hoverNodeId === nid) {
+            hoverNodeId = null;
+            renderGraphHighlight();
+          }
+        });
+      });
+
+      // Переход по пререквизитам / разблокировкам из инспектора
+      root.addEventListener('click', (e) => {
+        const target = e.target instanceof Element ? e.target.closest('[data-sm-jump]') : null;
+        if (!target) return;
+        const jumpId = target.getAttribute('data-sm-jump');
+        if (!jumpId) return;
+        selectSkill(jumpId, { focus: true });
+        const targetNode = physById.get(jumpId);
+        if (targetNode && cam.scale > 1.1) {
+          animateCameraTo(
+            632 - targetNode.x * cam.scale,
+            322 - targetNode.y * cam.scale,
+            cam.scale,
+          );
+        }
+      });
+
+      // Фильтр кластеров + плавный перелёт камеры к выбранному созвездию
+      clusterBtns.forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const cid = btn.getAttribute('data-sm-cluster-btn') || 'all';
+          activeCluster = cid;
+          clusterBtns.forEach((b) => {
+            const on = b === btn;
+            b.classList.toggle('is-active', on);
+            b.setAttribute('aria-pressed', on ? 'true' : 'false');
+          });
+
+          if (cid !== 'all') {
+            const cur = skillMap.get(activeSkillId);
+            if (!cur || cur.cluster !== cid) {
+              const firstInCluster = skills.find((s) => s.cluster === cid);
+              if (firstInCluster) selectSkill(firstInCluster.id, { focus: false });
+            } else {
+              renderGraphHighlight();
+            }
+
+            const members = physNodes.filter((n) => n.cluster === cid);
+            if (members.length > 0) {
+              let minX = Infinity;
+              let maxX = -Infinity;
+              let minY = Infinity;
+              let maxY = -Infinity;
+              members.forEach((m) => {
+                if (m.x - m.r < minX) minX = m.x - m.r;
+                if (m.x + m.r > maxX) maxX = m.x + m.r;
+                if (m.y - m.r < minY) minY = m.y - m.r;
+                if (m.y + m.r > maxY) maxY = m.y + m.r;
+              });
+              const bw = Math.max(260, maxX - minX + 180);
+              const bh = Math.max(220, maxY - minY + 180);
+              const targetScale = Math.max(0.8, Math.min(1.65, Math.min(1264 / bw, 644 / bh)));
+              const cx = (minX + maxX) / 2;
+              const cy = (minY + maxY) / 2;
+              animateCameraTo(632 - cx * targetScale, 322 - cy * targetScale, targetScale);
+            }
+          } else {
+            renderGraphHighlight();
+            animateCameraTo(0, 0, 1);
+          }
+        });
+      });
+
+      // Кнопки масштаба и Сброс
+      if (zoomInBtn) {
+        zoomInBtn.addEventListener('click', () => zoomAt(cam.scale * 1.25, 632, 322, true));
+      }
+      if (zoomOutBtn) {
+        zoomOutBtn.addEventListener('click', () => zoomAt(cam.scale / 1.25, 632, 322, true));
+      }
+      if (zoomResetBtn) {
+        zoomResetBtn.addEventListener('click', () => {
+          activeCluster = 'all';
+          neighborFocus = false;
+          hoverNodeId = null;
+          clusterBtns.forEach((b) => {
+            const isAll = b.getAttribute('data-sm-cluster-btn') === 'all';
+            b.classList.toggle('is-active', isAll);
+            b.setAttribute('aria-pressed', isAll ? 'true' : 'false');
+          });
+          resetAnim = {
+            start: performance.now(),
+            duration: 280,
+            snapshots: physNodes.map((n) => ({ x: n.x, y: n.y })),
+          };
+          renderGraphHighlight();
+          animateCameraTo(0, 0, 1, 240);
+          syncInteractingClass();
+          ensureLoop();
+        });
+      }
+
+      // Радар по темам
+      const selectTopic = (topicId) => {
+        const t = topicMap.get(topicId);
+        if (!t) return;
+        root.dataset.selectedTopic = topicId;
+
+        radarNodes.forEach((n) => {
+          const active = n.getAttribute('data-sm-node') === topicId;
+          n.classList.toggle('is-selected', active);
+          n.setAttribute('aria-pressed', active ? 'true' : 'false');
+        });
+        radarSpokes.forEach((s) => {
+          s.classList.toggle('is-selected', s.getAttribute('data-sm-spoke') === topicId);
+        });
+
+        if (elRTitle) elRTitle.textContent = t.title;
+        if (elRPct) elRPct.textContent = `${t.weightedPct}%`;
+        if (elRDesc) elRDesc.textContent = t.description;
+        if (elRTier) {
+          elRTier.className = `chip mono sm-tier-badge is-${t.skillTier}`;
+          elRTier.textContent = t.tierLabel;
+        }
+        if (elRTasks) elRTasks.textContent = `задач ${t.tasksSolved}/${t.tasksTotal}`;
+        if (elRLessons) {
+          elRLessons.hidden = t.lessonsTotal === 0;
+          elRLessons.textContent = `уроков ${t.lessonsDone}/${t.lessonsTotal}`;
+        }
+
+        ['base', 'mid', 'olymp'].forEach((diff) => {
+          const b = t.byDiff[diff];
+          const link = root.querySelector(`[data-sm-r-diff-link="${diff}"]`);
+          const bar = root.querySelector(`[data-sm-r-diff-bar="${diff}"]`);
+          const cnt = root.querySelector(`[data-sm-r-diff-cnt="${diff}"]`);
+          if (link instanceof HTMLAnchorElement) {
+            link.href = `/tasks?topic=${t.id}&difficulty=${diff}`;
+          }
+          if (bar instanceof HTMLProgressElement) bar.value = pct(b.solved, b.total);
+          if (cnt) cnt.textContent = `${b.solved}/${b.total}`;
+        });
+
+        if (elRGoTopic instanceof HTMLAnchorElement) {
+          elRGoTopic.href = `/tasks?topic=${t.id}`;
+          elRGoTopic.textContent = `Открыть «${t.shortTitle}» →`;
+        }
+        if (elRGoRec instanceof HTMLAnchorElement) {
+          elRGoRec.href = `/tasks?topic=${t.id}&difficulty=${t.recommendedDiff}`;
+          elRGoRec.textContent = `Следующий шаг: ${t.recommendedDiffLabel} →`;
+        }
+      };
+
+      radarNodes.forEach((node) => {
+        node.addEventListener('click', () => {
+          const tid = node.getAttribute('data-sm-node');
+          if (tid) selectTopic(tid);
+        });
+        node.addEventListener('keydown', (e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            const tid = node.getAttribute('data-sm-node');
+            if (tid) selectTopic(tid);
+          }
+        });
+      });
+
+      // Переключение вкладок
+      let graphCamInitialized = false;
+      const syncGraphCameraOnReveal = () => {
+        if (!(viewport instanceof HTMLElement) || viewport.clientWidth <= 0) return;
+        if (!graphCamInitialized && viewport.clientWidth < 680) {
+          const initNode = physById.get(activeSkillId);
+          if (initNode) {
+            const mobileScale = 1.75;
+            cam.scale = mobileScale;
+            cam.x = 632 - initNode.x * mobileScale;
+            cam.y = 322 - initNode.y * mobileScale;
+          }
+        }
+        graphCamInitialized = true;
+        applyCameraImmediate();
+      };
+
+      tabs.forEach((tab) => {
+        tab.addEventListener('click', () => {
+          const target = tab.getAttribute('data-sm-tab');
+          if (!target) return;
+          tabs.forEach((t) =>
+            t.setAttribute('aria-selected', t === tab ? 'true' : 'false'),
+          );
+          views.forEach((v) => {
+            v.hidden = v.getAttribute('data-sm-view') !== target;
+          });
+          if (target === 'graph') {
+            syncGraphCameraOnReveal();
+          }
+        });
+      });
+    });
+  })();
+</script>
+
+<style>
+  .sm-win {
+    padding: 1.1rem 1.2rem;
+  }
+
+  .sm-panel-head {
+    margin-bottom: 0.55rem;
+  }
+
+  .sm-panel-title {
+    margin: 0;
+    font-family: var(--font-pixel);
+    font-size: 1.45rem;
+    line-height: 1.15;
+  }
+
+  .sm-root {
+    --sm-base: #15803d;
+    --sm-mid: #7c3aed;
+    --sm-olymp: #d92662;
+    --sm-cyan: #0891b2;
+    --sm-orb-bg: var(--panel);
+    --sm-orb-strong-bg: color-mix(in srgb, var(--ok) 11%, var(--panel));
+    --sm-orb-sel-bg: color-mix(in srgb, var(--accent) 12%, var(--panel));
+    --sm-orb-pre-bg: color-mix(in srgb, var(--accent-2) 12%, var(--panel));
+    --sm-orb-unl-bg: color-mix(in srgb, var(--accent-2) 7%, var(--panel-2));
+    --sm-halo-fill: color-mix(in srgb, var(--accent-2) 5%, transparent);
+    --sm-halo-stroke: color-mix(in srgb, var(--line) 24%, transparent);
+    --sm-halo-active-fill: color-mix(in srgb, var(--accent) 8%, transparent);
+    --sm-halo-active-stroke: color-mix(in srgb, var(--accent-ink) 55%, transparent);
+    --cl-ml-core: #0284c7;
+    --cl-data-prep: #0d9488;
+    --cl-linear-models: #7c3aed;
+    --cl-math-opt: #d97706;
+    --cl-prob-stats: #db2777;
+    --cl-dl-olymp: #16a34a;
+    display: grid;
+    gap: 0.9rem;
+    min-width: 0;
+  }
+
+  :global(:root[data-scheme='dark']) .sm-root {
+    --sm-base: #34d399;
+    --sm-mid: #a78bfa;
+    --sm-olymp: #ff4d8d;
+    --sm-cyan: #38bdf8;
+    --sm-orb-bg: var(--panel-2);
+    --sm-orb-strong-bg: #122a24;
+    --sm-orb-sel-bg: #31142b;
+    --sm-orb-pre-bg: #11273d;
+    --sm-orb-unl-bg: #231842;
+    --sm-halo-fill: rgba(167, 139, 250, 0.045);
+    --sm-halo-stroke: rgba(167, 139, 250, 0.22);
+    --sm-halo-active-fill: rgba(255, 77, 141, 0.08);
+    --sm-halo-active-stroke: rgba(255, 77, 141, 0.58);
+    --cl-ml-core: #38bdf8;
+    --cl-data-prep: #2dd4bf;
+    --cl-linear-models: #a78bfa;
+    --cl-math-opt: #fbbf24;
+    --cl-prob-stats: #f472b6;
+    --cl-dl-olymp: #4ade80;
+  }
+
+  .sm-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem 1rem;
+    flex-wrap: wrap;
+    padding-bottom: 0.8rem;
+    border-bottom: 2px dashed color-mix(in srgb, var(--line) 35%, transparent);
+    min-width: 0;
+  }
+
+  .sm-summary {
+    display: grid;
+    gap: 0.42rem;
+    min-width: 0;
+  }
+
+  .sm-index-line {
+    display: flex;
+    align-items: baseline;
+    gap: 0.5rem;
+    flex-wrap: wrap;
+  }
+
+  .sm-kicker {
+    font-size: 0.78rem;
+    text-transform: uppercase;
+  }
+
+  .sm-index-val {
+    font-family: var(--font-pixel);
+    font-size: 1.7rem;
+    line-height: 1;
+    color: var(--accent-ink);
+  }
+
+  .sm-pts,
+  .sm-weights {
+    font-size: 0.76rem;
+  }
+
+  .sm-diff-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.38rem;
+  }
+
+  .sm-diff-chip {
+    font-size: 0.75rem;
+  }
+
+  .sm-diff-chip.is-base {
+    border-color: var(--sm-base);
+    color: var(--sm-base);
+  }
+
+  .sm-diff-chip.is-mid {
+    border-color: var(--sm-mid);
+    color: var(--sm-mid);
+  }
+
+  .sm-diff-chip.is-olymp {
+    border-color: var(--sm-olymp);
+    color: var(--sm-olymp);
+  }
+
+  .sm-tabs {
+    display: inline-flex;
+    gap: 0.45rem;
+    flex-wrap: wrap;
+  }
+
+  .sm-tab {
+    padding: 0.42rem 0.85rem;
+    border: 2px solid var(--line);
+    background: var(--panel-2);
+    color: var(--fg);
+    font-family: var(--font-body);
+    font-size: 0.9rem;
+    font-weight: 600;
+    line-height: 1.2;
+    cursor: pointer;
+    box-shadow: var(--shadow-sm);
+    transition: transform 0.08s ease, border-color 0.12s ease, background 0.12s ease;
+  }
+
+  .sm-tab:hover {
+    border-color: var(--accent-ink);
+    color: var(--accent-ink);
+  }
+
+  .sm-tab[aria-selected='true'] {
+    background: var(--accent-bg);
+    border-color: var(--line);
+    color: var(--on-accent);
+  }
+
+  .sm-view {
+    display: grid;
+    gap: 0.8rem;
+    min-width: 0;
+  }
+
+  .sm-view[hidden] {
+    display: none;
+  }
+
+  /* ---------- Toolbar (clusters + zoom) ---------- */
+
+  .sm-toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.6rem;
+    flex-wrap: wrap;
+    min-width: 0;
+  }
+
+  .sm-clusters {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.36rem;
+    min-width: 0;
+  }
+
+  .sm-cluster-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.32rem;
+    padding: 0.22rem 0.56rem;
+    border: 1.5px solid var(--line);
+    background: var(--panel-2);
+    color: var(--fg);
+    font-family: var(--font-mono);
+    font-size: 0.75rem;
+    cursor: pointer;
+    box-shadow: var(--shadow-sm);
+    transition: border-color 0.12s ease, background 0.12s ease, color 0.12s ease;
+  }
+
+  .sm-cl-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--node-cl, var(--accent));
+    flex: none;
+  }
+
+  .sm-cluster-pill.sm-cl-ml-core { --node-cl: var(--cl-ml-core); }
+  .sm-cluster-pill.sm-cl-data-prep { --node-cl: var(--cl-data-prep); }
+  .sm-cluster-pill.sm-cl-linear-models { --node-cl: var(--cl-linear-models); }
+  .sm-cluster-pill.sm-cl-math-opt { --node-cl: var(--cl-math-opt); }
+  .sm-cluster-pill.sm-cl-prob-stats { --node-cl: var(--cl-prob-stats); }
+  .sm-cluster-pill.sm-cl-dl-olymp { --node-cl: var(--cl-dl-olymp); }
+
+  .sm-cluster-pill:hover {
+    border-color: var(--node-cl, var(--sm-olymp));
+    color: var(--node-cl, var(--sm-olymp));
+  }
+
+  .sm-cluster-pill.is-active {
+    background: var(--accent-bg);
+    border-color: var(--line);
+    color: var(--on-accent);
+  }
+
+  .sm-cluster-pill.is-active .sm-cl-dot {
+    background: var(--on-accent);
+  }
+
+  .sm-cluster-pill.is-active .muted {
+    color: color-mix(in srgb, var(--on-accent) 85%, transparent);
+  }
+
+  .sm-toolbar-end {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45rem;
+    flex-wrap: wrap;
+    margin-left: auto;
+  }
+
+  .sm-zoom-bar {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+  }
+
+  .sm-root [hidden] {
+    display: none !important;
+  }
+
+  .sm-zoom-btn,
+  .sm-zoom-reset {
+    padding: 0.22rem 0.55rem;
+    min-height: 28px;
+    border: 2px solid var(--line);
+    background: var(--panel-2);
+    color: var(--fg);
+    font-size: 0.78rem;
+    line-height: 1.1;
+    cursor: pointer;
+    transition: border-color 0.14s ease, color 0.14s ease, background 0.14s ease;
+  }
+
+  .sm-zoom-btn:hover,
+  .sm-zoom-reset:hover {
+    border-color: var(--sm-olymp);
+    color: var(--sm-olymp);
+  }
+
+  .sm-zoom-val {
+    min-width: 3.1rem;
+    text-align: center;
+    font-size: 0.75rem;
+    color: var(--muted);
+  }
+
+  /* ---------- 60fps Interactive Obsidian Canvas ---------- */
+
+  .sm-viewport {
+    position: relative;
+    width: 100%;
+    height: clamp(460px, 60vh, 580px);
+    overflow: hidden;
+    touch-action: none;
+    user-select: none;
+    border: 2px solid var(--line);
+    background-color: var(--panel);
+    background-image: radial-gradient(
+      color-mix(in srgb, var(--line) 22%, transparent) 1px,
+      transparent 1px
+    );
+    background-size: 22px 22px;
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--line) 12%, transparent);
+    cursor: grab;
+    min-width: 0;
+  }
+
+  .sm-viewport.is-dragging,
+  .sm-viewport.is-dragging-node {
+    cursor: grabbing;
+  }
+
+  .sm-viewport.is-interacting :global(.sm-node),
+  .sm-viewport.is-interacting :global(.sm-edge),
+  .sm-viewport.is-interacting :global(.sm-orb-halo),
+  .sm-viewport.is-interacting :global(.sm-orb-bg),
+  .sm-viewport.is-interacting :global(.sm-cluster-hdr) {
+    transition: none !important;
+  }
+
+  .sm-hud-hint {
+    position: absolute;
+    left: 0.65rem;
+    bottom: 0.55rem;
+    padding: 0.16rem 0.48rem;
+    border: 1px solid color-mix(in srgb, var(--line) 45%, transparent);
+    background: var(--panel);
+    color: var(--muted);
+    font-size: 0.75rem;
+    pointer-events: none;
+  }
+
+  .sm-canvas {
+    width: 100%;
+    min-width: 0;
+  }
+
+  .sm-viewport :global(.sm-svg-micro) {
+    display: block;
+    width: 100%;
+    height: 100%;
+  }
+
+  .sm-viewport :global(.sm-world) {
+    will-change: transform;
+  }
+
+  .sm-canvas :global(.sm-edges) {
+    pointer-events: none;
+  }
+
+  .sm-canvas :global(.sm-svg-radar) {
+    display: block;
+    width: 100%;
+    max-width: 500px;
+    height: auto;
+    margin-inline: auto;
+  }
+
+  /* ---------- Obsidian SVG Constellation Styles (zero color-mix, zero paint-order) ---------- */
+
+  .sm-canvas :global(.sm-cl-ml-core) { --node-cl: var(--cl-ml-core); }
+  .sm-canvas :global(.sm-cl-data-prep) { --node-cl: var(--cl-data-prep); }
+  .sm-canvas :global(.sm-cl-linear-models) { --node-cl: var(--cl-linear-models); }
+  .sm-canvas :global(.sm-cl-math-opt) { --node-cl: var(--cl-math-opt); }
+  .sm-canvas :global(.sm-cl-prob-stats) { --node-cl: var(--cl-prob-stats); }
+  .sm-canvas :global(.sm-cl-dl-olymp) { --node-cl: var(--cl-dl-olymp); }
+
+  .sm-canvas :global(.sm-cluster-hdr) {
+    pointer-events: none;
+    transition: opacity 0.15s ease;
+  }
+
+  .sm-canvas :global(.sm-cluster-halo) {
+    fill: var(--sm-halo-fill);
+    stroke: var(--sm-halo-stroke);
+    stroke-width: 1.25;
+    stroke-dasharray: 5 5;
+  }
+
+  .sm-canvas :global(.sm-cluster-hdr.is-active .sm-cluster-halo) {
+    fill: var(--sm-halo-active-fill);
+    stroke: var(--sm-halo-active-stroke);
+    stroke-width: 1.8;
+  }
+
+  .sm-canvas :global(.sm-cluster-hdr.is-dim) {
+    opacity: 0.16;
+  }
+
+  .sm-canvas :global(.sm-cluster-lbl) {
+    fill: var(--node-cl, var(--fg));
+    font-family: var(--font-mono);
+    font-size: 13px;
+    font-weight: 700;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+  }
+
+  .sm-canvas :global(.sm-edge) {
+    stroke: var(--line);
+    stroke-width: 1.35;
+    opacity: 0.3;
+    transition: opacity 0.12s ease, stroke 0.12s ease;
+  }
+
+  .sm-canvas :global(.sm-edge.is-active) {
+    stroke: var(--sm-olymp);
+    stroke-width: 1.6;
+    opacity: 0.56;
+  }
+
+  .sm-canvas :global(.sm-edge.is-done) {
+    stroke: var(--sm-base);
+    stroke-width: 1.75;
+    opacity: 0.68;
+  }
+
+  .sm-canvas :global(.sm-edge.is-edge-dim) {
+    opacity: 0.07;
+  }
+
+  .sm-canvas :global(.sm-edge.is-hover-edge) {
+    stroke: var(--sm-olymp);
+    stroke-width: 2.1;
+    opacity: 0.85;
+  }
+
+  .sm-canvas :global(.sm-edge.is-edge-hi) {
+    stroke: var(--sm-olymp);
+    stroke-width: 2.5;
+    opacity: 1;
+  }
+
+  .sm-canvas :global(.sm-arrow-muted) {
+    fill: var(--line);
+    opacity: 0.52;
+  }
+
+  .sm-canvas :global(.sm-arrow-accent) {
+    fill: var(--sm-olymp);
+  }
+
+  .sm-canvas :global(.sm-arrow-done) {
+    fill: var(--sm-base);
+  }
+
+  .sm-canvas :global(.sm-arrow-hi) {
+    fill: var(--sm-olymp);
+  }
+
+  .sm-canvas :global(.sm-node) {
+    cursor: grab;
+    outline: none;
+    transition: opacity 0.12s ease;
+  }
+
+  .sm-canvas :global(.sm-node.is-dragged) {
+    cursor: grabbing;
+  }
+
+  .sm-canvas :global(.sm-orb-halo) {
+    fill: none;
+    stroke: transparent;
+    stroke-width: 2;
+    transition: stroke 0.12s ease;
+  }
+
+  .sm-canvas :global(.sm-orb-bg) {
+    fill: var(--sm-orb-bg);
+    stroke: var(--node-cl, var(--line));
+    stroke-width: 2;
+    transition: stroke 0.1s ease, fill 0.1s ease;
+  }
+
+  .sm-canvas :global(.sm-orb-prog) {
+    fill: none;
+    stroke: var(--node-cl, var(--accent));
+    stroke-width: 3;
+    stroke-linecap: butt;
+  }
+
+  .sm-canvas :global(.sm-orb-core) {
+    fill: var(--node-cl, var(--fg));
+  }
+
+  .sm-canvas :global(.sm-node.sm-tier-strong .sm-orb-bg),
+  .sm-canvas :global(.sm-node.sm-tier-master .sm-orb-bg) {
+    stroke: var(--sm-base);
+    fill: var(--sm-orb-strong-bg);
+  }
+
+  .sm-canvas :global(.sm-node.sm-tier-strong .sm-orb-prog),
+  .sm-canvas :global(.sm-node.sm-tier-master .sm-orb-prog) {
+    stroke: var(--sm-base);
+  }
+
+  .sm-canvas :global(.sm-node:hover .sm-orb-halo),
+  .sm-canvas :global(.sm-node.is-hover .sm-orb-halo),
+  .sm-canvas :global(.sm-node:focus-visible .sm-orb-halo) {
+    stroke: var(--node-cl, var(--sm-olymp));
+  }
+
+  .sm-canvas :global(.sm-node.is-hover-nbr .sm-orb-halo) {
+    stroke: var(--sm-olymp);
+  }
+
+  .sm-canvas :global(.sm-node.is-selected .sm-orb-bg) {
+    stroke: var(--sm-olymp);
+    stroke-width: 2.5;
+    fill: var(--sm-orb-sel-bg);
+  }
+
+  .sm-canvas :global(.sm-node.is-selected .sm-orb-halo) {
+    stroke: var(--sm-olymp);
+  }
+
+  .sm-canvas :global(.sm-node.is-selected .sm-orb-core) {
+    fill: var(--sm-olymp);
+  }
+
+  .sm-canvas :global(.sm-node.is-prereq .sm-orb-bg) {
+    stroke: var(--sm-cyan);
+    stroke-width: 2.5;
+    fill: var(--sm-orb-pre-bg);
+  }
+
+  .sm-canvas :global(.sm-node.is-prereq .sm-orb-halo) {
+    stroke: var(--sm-cyan);
+  }
+
+  .sm-canvas :global(.sm-node.is-unlock .sm-orb-bg) {
+    stroke: var(--sm-mid);
+    stroke-width: 2.5;
+    fill: var(--sm-orb-unl-bg);
+  }
+
+  .sm-canvas :global(.sm-node.is-unlock .sm-orb-halo) {
+    stroke: var(--sm-mid);
+  }
+
+  .sm-canvas :global(.sm-node.is-dim),
+  .sm-canvas :global(.sm-node.is-cluster-dim) {
+    opacity: 0.2;
+  }
+
+  .sm-canvas :global(.sm-mnode-title) {
+    fill: var(--fg);
+    font-family: var(--font-pixel);
+    font-size: 16px;
+    font-weight: 500;
+    pointer-events: none;
+  }
+
+  .sm-canvas :global(.sm-mnode-meta) {
+    fill: var(--muted);
+    font-family: var(--font-mono);
+    font-size: 12px;
+    pointer-events: none;
+  }
+
+  .sm-canvas :global(.sm-node.is-selected .sm-mnode-title) {
+    fill: var(--sm-olymp);
+  }
+
+  /* ---------- SVG Radar Styles ---------- */
+
+  .sm-canvas :global(.sm-radar-ring) {
+    fill: none;
+    stroke: var(--line);
+    stroke-width: 1;
+    stroke-dasharray: 3 3;
+    opacity: 0.35;
+  }
+
+  .sm-canvas :global(.sm-radar-ring.is-outer) {
+    stroke-dasharray: none;
+    stroke-width: 1.5;
+    opacity: 0.6;
+  }
+
+  .sm-canvas :global(.sm-radar-tick) {
+    fill: var(--muted);
+    font-family: var(--font-mono);
+    font-size: 11px;
+  }
+
+  .sm-canvas :global(.sm-radar-spoke) {
+    stroke: var(--line);
+    stroke-width: 1;
+    opacity: 0.35;
+  }
+
+  .sm-canvas :global(.sm-radar-spoke.is-selected) {
+    stroke: var(--sm-olymp);
+    stroke-width: 2;
+    opacity: 0.9;
+  }
+
+  .sm-canvas :global(.sm-radar-poly-base) {
+    fill: color-mix(in srgb, var(--sm-base) 16%, transparent);
+    stroke: var(--sm-base);
+    stroke-width: 1.6;
+    stroke-dasharray: 4 3;
+  }
+
+  .sm-canvas :global(.sm-radar-poly-olymp) {
+    fill: color-mix(in srgb, var(--sm-cyan) 18%, transparent);
+    stroke: var(--sm-cyan);
+    stroke-width: 1.6;
+  }
+
+  .sm-canvas :global(.sm-radar-poly-weighted) {
+    fill: color-mix(in srgb, var(--sm-olymp) 26%, transparent);
+    stroke: var(--sm-olymp);
+    stroke-width: 2.4;
+  }
+
+  .sm-canvas :global(.sm-radar-dot) {
+    fill: var(--panel);
+    stroke: var(--sm-olymp);
+    stroke-width: 2;
+  }
+
+  .sm-canvas :global(.sm-radar-item.is-selected .sm-radar-dot) {
+    fill: var(--sm-olymp);
+    stroke: var(--fg);
+  }
+
+  .sm-canvas :global(.sm-radar-lbl) {
+    fill: var(--fg);
+    font-family: var(--font-pixel);
+    font-size: 16px;
+    font-weight: 500;
+  }
+
+  .sm-canvas :global(.sm-radar-lbl-pct) {
+    fill: var(--muted);
+    font-family: var(--font-mono);
+    font-size: 12px;
+  }
+
+  .sm-canvas :global(.sm-radar-item:hover .sm-radar-lbl),
+  .sm-canvas :global(.sm-radar-item:focus-visible .sm-radar-lbl),
+  .sm-canvas :global(.sm-radar-item.is-selected .sm-radar-lbl) {
+    fill: var(--accent-ink);
+  }
+
+  .sm-canvas :global(.sm-radar-item:focus-visible .sm-radar-dot) {
+    stroke: var(--fg);
+    stroke-width: 3;
+  }
+
+  .sm-canvas :global(.sm-radar-item.is-selected .sm-radar-lbl-pct) {
+    fill: var(--sm-olymp);
+    font-weight: 700;
+  }
+
+  /* ---------- Legend ---------- */
+
+  .sm-legend {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.5rem 0.85rem;
+    padding-top: 0.35rem;
+    font-size: 0.74rem;
+  }
+
+  .sm-leg-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.32rem;
+  }
+
+  .sw {
+    display: inline-block;
+    width: 9px;
+    height: 9px;
+    border: 1px solid var(--line);
+  }
+
+  .sw.is-base {
+    background: var(--sm-base);
+  }
+
+  .sw.is-mid {
+    background: var(--sm-mid);
+  }
+
+  .sw.is-olymp {
+    background: var(--sm-olymp);
+  }
+
+  .sw.is-cyan {
+    background: var(--sm-cyan);
+  }
+
+  .sm-leg-hint {
+    margin-left: auto;
+  }
+
+  /* ---------- Full-Width Docked Inspector ---------- */
+
+  .sm-inspector {
+    display: grid;
+    grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr);
+    gap: 1rem 1.25rem;
+    border: var(--border-subtle);
+    background: var(--panel-2);
+    padding: 0.95rem 1rem;
+    min-width: 0;
+  }
+
+  .sm-inspector-topic {
+    grid-template-columns: 1fr;
+  }
+
+  .sm-radar-layout {
+    display: grid;
+    grid-template-columns: minmax(0, 1.05fr) minmax(300px, 0.95fr);
+    gap: 1rem;
+    align-items: start;
+    min-width: 0;
+  }
+
+  .sm-radar-box {
+    border: var(--border-subtle);
+    background: var(--panel-2);
+    padding: 0.75rem 0.85rem;
+  }
+
+  .sm-ins-main,
+  .sm-ins-relations {
+    display: grid;
+    gap: 0.72rem;
+    align-content: start;
+    min-width: 0;
+  }
+
+  .sm-ins-top {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 0.6rem;
+    min-width: 0;
+  }
+
+  .sm-ins-title {
+    margin: 0;
+    font-family: var(--font-pixel);
+    font-size: 1.48rem;
+    line-height: 1.08;
+    overflow-wrap: anywhere;
+  }
+
+  .sm-ins-pct {
+    font-size: 1.08rem;
+    font-weight: 700;
+    color: var(--sm-olymp);
+    flex: none;
+  }
+
+  .sm-ins-desc {
+    margin: 0;
+    font-size: 0.86rem;
+    line-height: 1.42;
+  }
+
+  .sm-ins-badges {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.35rem;
+  }
+
+  .sm-ins-badges .chip {
+    font-size: 0.75rem;
+  }
+
+  .sm-ins-pts {
+    font-size: 0.75rem;
+  }
+
+  .sm-tier-badge.is-strong,
+  .sm-tier-badge.is-master {
+    border-color: var(--sm-base);
+    color: var(--sm-base);
+  }
+
+  .sm-tier-badge.is-mid,
+  .sm-tier-badge.is-start {
+    border-color: var(--sm-mid);
+    color: var(--sm-mid);
+  }
+
+  .sm-diff-list {
+    display: grid;
+    gap: 0.38rem;
+  }
+
+  .sm-diff-row {
+    display: grid;
+    grid-template-columns: 7.4rem minmax(0, 1fr) 3.4rem;
+    align-items: center;
+    gap: 0.55rem;
+    padding: 0.3rem 0.48rem;
+    border: 1.5px solid color-mix(in srgb, var(--line) 42%, transparent);
+    background: var(--panel);
+    text-decoration: none;
+    color: inherit;
+    transition: border-color 0.12s ease;
+  }
+
+  .sm-diff-row:hover {
+    border-color: var(--sm-olymp);
+  }
+
+  .sm-diff-row.is-na {
+    opacity: 0.48;
+  }
+
+  .sm-diff-name,
+  .sm-diff-cnt {
+    font-size: 0.76rem;
+  }
+
+  .sm-diff-cnt {
+    text-align: right;
+  }
+
+  .sm-diff-bar {
+    width: 100%;
+    height: 8px;
+    appearance: none;
+    border: 1px solid var(--line);
+    background: var(--panel-2);
+  }
+
+  .sm-diff-bar::-webkit-progress-bar {
+    background: var(--panel-2);
+  }
+
+  .sm-diff-row.is-base .sm-diff-bar::-webkit-progress-value {
+    background: var(--sm-base);
+  }
+
+  .sm-diff-row.is-mid .sm-diff-bar::-webkit-progress-value {
+    background: var(--sm-mid);
+  }
+
+  .sm-diff-row.is-olymp .sm-diff-bar::-webkit-progress-value {
+    background: var(--sm-olymp);
+  }
+
+  .sm-diff-row.is-base .sm-diff-bar::-moz-progress-bar {
+    background: var(--sm-base);
+  }
+
+  .sm-diff-row.is-mid .sm-diff-bar::-moz-progress-bar {
+    background: var(--sm-mid);
+  }
+
+  .sm-diff-row.is-olymp .sm-diff-bar::-moz-progress-bar {
+    background: var(--sm-olymp);
+  }
+
+  .sm-ins-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.45rem;
+    padding-top: 0.15rem;
+  }
+
+  .sm-ins-cta,
+  .sm-ins-rec {
+    flex: 1 1 auto;
+    justify-content: center;
+    text-align: center;
+    font-size: 1.18rem;
+  }
+
+  .sm-rel-group {
+    display: grid;
+    gap: 0.34rem;
+  }
+
+  .sm-rel-lbl {
+    font-size: 0.75rem;
+    text-transform: uppercase;
+  }
+
+  .sm-rel-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.42rem;
+  }
+
+  .sm-rel-chips :global(.sm-rel-empty) {
+    font-size: 0.76rem;
+  }
+
+  .sm-rel-chips :global(.sm-rel-chip) {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+    padding: 0.28rem 0.62rem;
+    border: 1.5px solid var(--line);
+    border-left-width: 4px;
+    border-radius: 0;
+    background: var(--panel);
+    color: var(--fg);
+    font-family: var(--font-mono);
+    font-size: 0.75rem;
+    line-height: 1.2;
+    cursor: pointer;
+    box-shadow: var(--shadow-sm);
+    transition: border-color 0.12s ease, color 0.12s ease, transform 0.08s ease;
+  }
+
+  .sm-rel-chips :global(.sm-rel-chip.is-prereq) {
+    border-left-color: var(--sm-cyan);
+  }
+
+  .sm-rel-chips :global(.sm-rel-chip.is-unlock) {
+    border-left-color: var(--sm-mid);
+  }
+
+  .sm-rel-chips :global(.sm-rel-chip.is-prereq:hover) {
+    transform: translate(-1px, -1px);
+    border-color: var(--sm-cyan);
+    color: var(--sm-cyan);
+  }
+
+  .sm-rel-chips :global(.sm-rel-chip.is-unlock:hover) {
+    transform: translate(-1px, -1px);
+    border-color: var(--sm-mid);
+    color: var(--sm-mid);
+  }
+
+  .sm-task-chips {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.36rem;
+  }
+
+  .sm-task-chips :global(.sm-task-chip) {
+    display: grid;
+    grid-template-columns: 3.45rem minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 0.55rem;
+    padding: 0.34rem 0.56rem;
+    border: 1.5px solid color-mix(in srgb, var(--line) 55%, transparent);
+    background: var(--panel);
+    color: var(--fg);
+    text-decoration: none;
+    font-size: 0.81rem;
+    line-height: 1.25;
+    min-width: 0;
+    transition: border-color 0.12s ease, background 0.12s ease;
+  }
+
+  .sm-task-chips :global(.sm-task-chip:hover) {
+    border-color: var(--sm-olymp);
+    background: var(--sm-orb-sel-bg);
+  }
+
+  .sm-task-chips :global(.sm-task-chip.is-solved) {
+    border-color: var(--sm-base);
+  }
+
+  .sm-task-chips :global(.sm-task-diff) {
+    display: inline-block;
+    text-align: center;
+    padding: 0.08rem 0.28rem;
+    border: 1px solid currentColor;
+    font-size: 0.75rem;
+    line-height: 1.15;
+    text-transform: uppercase;
+    flex: none;
+  }
+
+  .sm-task-chips :global(.sm-task-diff.is-base) {
+    color: var(--sm-base);
+  }
+
+  .sm-task-chips :global(.sm-task-diff.is-mid) {
+    color: var(--sm-mid);
+  }
+
+  .sm-task-chips :global(.sm-task-diff.is-olymp) {
+    color: var(--sm-olymp);
+  }
+
+  .sm-task-chips :global(.sm-task-name) {
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    min-width: 0;
+  }
+
+  .sm-task-chips :global(.sm-task-ok) {
+    color: var(--sm-base);
+    font-weight: 700;
+    font-size: 0.82rem;
+    flex: none;
+  }
+
+  .sm-task-chips :global(.sm-task-go) {
+    color: var(--muted);
+    font-size: 0.8rem;
+    flex: none;
+  }
+
+  .sm-task-chips :global(.sm-task-chip:hover .sm-task-go) {
+    color: var(--sm-olymp);
+  }
+
+  .sm-task-chips :global(.sm-task-more) {
+    justify-self: start;
+    display: inline-flex;
+    align-items: center;
+    padding: 0.26rem 0.56rem;
+    border: 1.5px dashed color-mix(in srgb, var(--accent-ink) 60%, transparent);
+    font-size: 0.75rem;
+    color: var(--accent-ink);
+    text-decoration: none;
+  }
+
+  .sm-task-chips :global(.sm-task-more:hover) {
+    border-style: solid;
+    border-color: var(--accent-ink);
+  }
+
+  @media (max-width: 900px) {
+    .sm-inspector,
+    .sm-radar-layout {
+      grid-template-columns: 1fr;
+    }
+  }
+
+  @media (max-width: 680px) {
+    .sm-leg-hint {
+      margin-left: 0;
+    }
+
+    .sm-viewport {
+      height: clamp(380px, 52dvh, 440px);
+    }
+
+    .sm-hud-hint {
+      font-size: 0.75rem;
+      left: 0.45rem;
+      bottom: 0.4rem;
+    }
+
+    .sm-inspector {
+      padding: 0.8rem;
+    }
+
+    .sm-diff-row {
+      grid-template-columns: 6.4rem minmax(0, 1fr) 3.2rem;
+    }
+
+    .sm-tab {
+      font-size: 0.86rem;
+      padding: 0.4rem 0.72rem;
+    }
+  }
+
+  @media (pointer: coarse) {
+    :is(.sm-tab, .sm-cluster-pill, .sm-zoom-btn, .sm-zoom-reset, .sm-diff-row),
+    .sm-rel-chips :global(.sm-rel-chip),
+    .sm-task-chips :global(.sm-task-chip),
+    .sm-task-chips :global(.sm-task-more) {
+      min-block-size: 44px;
+      min-inline-size: 44px;
+    }
+  }
+</style>

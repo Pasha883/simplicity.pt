@@ -1,0 +1,1307 @@
+/* ---------- Анимированные пиксельные рамки для аватарок ---------- */
+:root {
+  --profile-avatar-size: clamp(64px, 20vw, 78px);
+}
+
+.af-wrap {
+  --af-size: 64px;
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  width: var(--af-size);
+  height: var(--af-size);
+  flex: none;
+  isolation: isolate;
+}
+
+.af-wrap.af-xs {
+  --af-size: 22px;
+}
+
+.af-xs .af-box {
+  border-width: 1.5px;
+  box-shadow: none;
+}
+
+.af-xs .af-fb {
+  font-size: 0.78rem;
+}
+
+.af-wrap.af-sm {
+  --af-size: 40px;
+}
+
+.af-wrap.af-md {
+  --af-size: 64px;
+}
+
+.af-wrap.af-lg {
+  --af-size: 78px;
+}
+
+.af-box {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+  border: 2px solid var(--line);
+  background: var(--panel-2);
+  box-shadow: var(--shadow-sm);
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+}
+
+.af-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.af-fb {
+  font-family: var(--font-pixel);
+  font-size: calc(var(--af-size) * 0.48);
+  line-height: 1;
+  color: var(--accent-ink);
+  user-select: none;
+}
+
+/* Одинаковая геометрия для фото, инициала и динамически созданных аватарок.
+   Верхний ряд — 16 кадров 52×52, нижний — миниатюры 28×28. */
+.af-wrap[data-frame='neon-spark'] {
+  --af-art: url('/frames/neon-spark.png');
+  --af-a: #00f5d4; --af-b: #5353fc; --af-c: #ff2e93;
+}
+.af-wrap[data-frame='crt-glitch'] {
+  --af-art: url('/frames/crt-glitch.png'); --af-speed: 2.4s;
+  --af-a: #32fefe; --af-b: #3655de; --af-c: #ff155d;
+}
+.af-wrap[data-frame='flame-streak'] {
+  --af-art: url('/frames/flame-streak.png'); --af-speed: 1.6s;
+  --af-a: #ffd02e; --af-b: #ff3c18; --af-c: #f41f46;
+}
+.af-wrap[data-frame='tensor-cube'] {
+  --af-art: url('/frames/tensor-cube.png');
+  --af-a: #40efff; --af-b: #4267fc; --af-c: #fe60b4;
+}
+.af-wrap[data-frame='panda-ears'] {
+  --af-art: url('/frames/panda-ears.png'); --af-speed: 3.8s;
+  --af-a: #12ce98; --af-b: #087590; --af-c: #a5ffe6;
+}
+.af-wrap[data-frame='pixel-crown'] {
+  --af-art: url('/frames/pixel-crown.png');
+  --af-a: #ffb41b; --af-b: #ce5320; --af-c: #ffe45b;
+}
+.af-wrap[data-frame='hype-holo'] {
+  --af-art: url('/frames/hype-holo.png'); --af-speed: 3.6s;
+  --af-a: #52f6fd; --af-b: #9653fc; --af-c: #ff64a8;
+}
+.af-wrap[data-frame='paw-neon'] {
+  --af-art: url('/frames/paw-neon.png');
+  --af-a: #ff9ec2; --af-b: #a050fd; --af-c: #ff4a99;
+}
+.af-wrap[data-frame='quantum-orb'] {
+  --af-art: url('/frames/quantum-orb.png'); --af-speed: 2.4s;
+  --af-a: #35eaff; --af-b: #3e49ed; --af-c: #b754ff;
+}
+.af-wrap[data-frame='catboost-frost'] {
+  --af-art: url('/frames/catboost-frost.png');
+  --af-a: #a9faff; --af-b: #298ff4; --af-c: #38dcff;
+}
+.af-wrap[data-frame='zero-leak'] {
+  --af-art: url('/frames/zero-leak.png'); --af-speed: 2.4s;
+  --af-a: #32ef87; --af-b: #099678; --af-c: #c5fa27;
+}
+.af-wrap[data-frame='olymp-laurel'] {
+  --af-art: url('/frames/olymp-laurel.png'); --af-speed: 3.6s;
+  --af-a: #ffdf5a; --af-b: #c37518; --af-c: #ffa544;
+}
+.af-wrap[data-frame='friend-pulse'] {
+  --af-art: url('/frames/friend-pulse.png'); --af-speed: 2.4s;
+  --af-a: #ff5482; --af-b: #c441a1; --af-c: #2afad1;
+}
+.af-wrap[data-frame='sigma-ears'] {
+  --af-art: url('/frames/sigma-ears.png');
+  --af-a: #ff87aa; --af-b: #8548d8; --af-c: #ff168e;
+}
+.af-wrap[data-frame='overfit-glitch'] {
+  --af-art: url('/frames/overfit-glitch.png'); --af-speed: 2s;
+  --af-a: #ff4143; --af-b: #7815ba; --af-c: #ec82fc;
+}
+
+@property --af-turn {
+  syntax: '<angle>';
+  inherits: false;
+  initial-value: 0deg;
+}
+
+.af-wrap[data-frame]:not([data-frame='none']) .af-box {
+  border-color: #19132e;
+  box-shadow: none;
+}
+
+.af-wrap[data-frame]:not([data-frame='none'])::before,
+.af-wrap[data-frame]:not([data-frame='none'])::after {
+  content: '';
+  position: absolute;
+  pointer-events: none;
+}
+
+/* Непрерывное движение света под пиксельными фасками. Фото остаётся выше этого слоя. */
+.af-wrap[data-frame]:not([data-frame='none'])::before {
+  inset: -9%;
+  border-radius: 8%;
+  background:
+    linear-gradient(115deg, transparent 40%, #ffffffba 49%, transparent 58%) 160% 50% / 230% 100%,
+    conic-gradient(from var(--af-turn), var(--af-a), var(--af-b) 23%, var(--af-c) 45%,
+      var(--af-b) 68%, var(--af-a) 85%, #fff 92%, var(--af-a));
+  box-shadow:
+    -2px -2px calc(var(--af-size) * 0.18) color-mix(in srgb, var(--af-a) 48%, transparent),
+    2px 2px calc(var(--af-size) * 0.18) color-mix(in srgb, var(--af-c) 50%, transparent);
+}
+
+.af-wrap[data-frame]:not([data-frame='none'])::after {
+  z-index: 2;
+  /* У аватара 38 из 52 пикселей. Целый отступ не даёт контуру дрожать при смене кадров. */
+  inset: -18.421%;
+  inset: round(nearest, calc(var(--af-size) * -7 / 38), 1px);
+  background: var(--af-art) no-repeat 0 0 / 1600% auto;
+  image-rendering: pixelated;
+}
+
+.af-xs[data-frame]:not([data-frame='none']) .af-box {
+  clip-path: inset(1px);
+}
+
+.af-wrap.af-xs[data-frame]:not([data-frame='none'])::after {
+  inset: -3px;
+  background-size: 832px 80px;
+  background-position: 0 100%;
+  --af-last: -420px 100%;
+}
+
+@keyframes af-play {
+  to { background-position: var(--af-last, 100% 0); }
+}
+
+@keyframes af-light {
+  0% { --af-turn: 0deg; }
+  100% { --af-turn: 360deg; }
+}
+
+@keyframes af-sheen {
+  0% { background-position: 160% 50%, center; }
+  50%, 100% { background-position: -60% 50%, center; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .af-wrap[data-frame]:not([data-frame='none'])::before {
+    animation:
+      af-light calc(1.2s + var(--af-speed, 3.2s)) linear infinite,
+      af-sheen 4.6s ease-in-out infinite;
+    animation-delay: calc(-1 * var(--af-speed, 3.2s));
+  }
+
+  .af-wrap[data-frame]:not([data-frame='none'])::after {
+    animation: af-play var(--af-speed, 3.2s) steps(16, jump-none) infinite;
+  }
+}
+
+/* ---------- Титулы с уникальными градиентами и анимациями ---------- */
+.pt-badge {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.38rem;
+  padding: 0.3rem 0.72rem;
+  border: var(--border-strong);
+  color: #ffffff;
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  line-height: 1.15;
+  text-shadow: 0 1px 2px rgba(9, 6, 18, 0.85);
+  box-shadow: var(--shadow-sm);
+  overflow: hidden;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  background-size: 280% 280%;
+  max-width: 100%;
+}
+
+.pt-badge.is-sm {
+  font-size: 0.72rem;
+  padding: 0.22rem 0.55rem;
+}
+
+.pt-badge::after {
+  content: '';
+  position: absolute;
+  inset: -40% auto -40% -55%;
+  width: 38%;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.23), transparent);
+  transform: skewX(-24deg);
+  animation: pt-sheen 3.6s ease-in-out infinite;
+  pointer-events: none;
+}
+
+.pt-sym {
+  display: block;
+  flex: none;
+  filter: drop-shadow(0 1px 0 #120b26a6);
+}
+
+.pt-badge > * {
+  position: relative;
+  z-index: 1;
+}
+
+.pt-tensor-berserk .pt-sym,
+.pt-grad-demon .pt-sym,
+.pt-creator-hype .pt-sym,
+.pt-loss-top .pt-sym,
+.pt-night-trainer .pt-sym {
+  color: #fff28a;
+}
+
+.pt-ceo-simplicity {
+  border-color: #f59e0b;
+  color: #fffbeb;
+  background-image: linear-gradient(
+    115deg,
+    #09080f 0%,
+    #171322 20%,
+    #78350f 32%,
+    #d97706 42%,
+    #facc15 48%,
+    #b45309 56%,
+    #14101d 70%,
+    #09080f 85%,
+    #92400e 95%,
+    #09080f 100%
+  );
+  background-size: 320% 320%;
+  text-shadow:
+    0 1px 2px rgba(0, 0, 0, 0.98),
+    0 0 6px rgba(0, 0, 0, 0.72);
+  box-shadow:
+    0 0 0 1px rgba(250, 204, 21, 0.35) inset,
+    0 2px 14px rgba(245, 158, 11, 0.38);
+  animation: pt-flow 4.4s ease-in-out infinite;
+}
+
+.pt-ceo-simplicity .pt-sym {
+  color: #fde047;
+}
+
+.pt-ceo-simplicity::after {
+  background: linear-gradient(90deg, transparent, rgba(254, 240, 138, 0.58), transparent);
+  animation-duration: 3.1s;
+}
+
+.pt-creator-hype {
+  background-image: linear-gradient(115deg, #ff2e93, #9333ea, #0ea5e9, #10b981, #f59e0b, #ff2e93);
+  background-size: 320% 320%;
+  box-shadow: 0 2px 12px rgba(147, 51, 234, 0.3);
+  animation: pt-flow 4.5s linear infinite;
+}
+
+.pt-sub-kaggle {
+  background-image: linear-gradient(115deg, #0369a1, #20beff, #06b6d4, #f59e0b, #20beff, #0369a1);
+  background-size: 320% 320%;
+  box-shadow: 0 2px 12px rgba(32, 190, 255, 0.36);
+  animation: pt-flow 4.4s linear infinite;
+}
+
+.pt-domain-tycoon {
+  background-image: linear-gradient(115deg, #064e3b, #059669, #eab308, #fde047, #b45309, #064e3b);
+  background-size: 320% 320%;
+  box-shadow: 0 2px 12px rgba(234, 179, 8, 0.36);
+  animation: pt-flow 4.6s linear infinite;
+}
+
+.pt-mogged-pandas {
+  background-image: linear-gradient(120deg, #0f172a, #0284c7, #14b8a6, #4f46e5, #0284c7);
+  box-shadow: 0 2px 10px rgba(20, 184, 166, 0.26);
+  animation: pt-flow 5.5s ease-in-out infinite;
+}
+
+.pt-mogged-numpy {
+  background-image: linear-gradient(120deg, #be185d, #ec4899, #6366f1, #0ea5e9, #be185d);
+  box-shadow: 0 2px 10px rgba(236, 72, 153, 0.26);
+  animation: pt-flow 5s ease-in-out infinite;
+}
+
+.pt-no-leaks {
+  background-image: linear-gradient(115deg, #065f46, #10b981, #84cc16, #059669, #065f46);
+  box-shadow: 0 2px 10px rgba(16, 185, 129, 0.24);
+  animation: pt-flow 6s ease-in-out infinite;
+}
+
+.pt-grad-demon {
+  background-image: linear-gradient(120deg, #7f1d1d, #ef4444, #f97316, #eab308, #991b1b);
+  box-shadow: 0 2px 10px rgba(249, 115, 22, 0.28);
+  animation: pt-flow 4.2s ease-in-out infinite;
+}
+
+.pt-math-god {
+  background-image: linear-gradient(115deg, #1e3a8a, #4338ca, #ca8a04, #facc15, #1e3a8a);
+  box-shadow: 0 2px 10px rgba(234, 179, 8, 0.24);
+  animation: pt-flow 6.2s ease-in-out infinite;
+}
+
+.pt-kaggler {
+  background-image: linear-gradient(115deg, #0c4a6e, #0284c7, #38bdf8, #0369a1);
+  animation: pt-flow 6.5s ease-in-out infinite;
+}
+
+.pt-paw-master {
+  background-image: linear-gradient(120deg, #4c1d95, #7e22ce, #db2777, #a855f7, #4c1d95);
+  box-shadow: 0 2px 10px rgba(168, 85, 247, 0.26);
+  animation: pt-flow 5.4s ease-in-out infinite;
+}
+
+.pt-night-trainer {
+  background-image: linear-gradient(120deg, #0f172a, #1e1b4b, #2563eb, #312e81, #0f172a);
+  box-shadow: 0 2px 10px rgba(59, 130, 246, 0.28);
+  animation: pt-flow 5.8s ease-in-out infinite;
+}
+
+.pt-paw-ambassador {
+  background-image: linear-gradient(120deg, #9d174d, #ec4899, #9333ea, #db2777, #9d174d);
+  box-shadow: 0 2px 10px rgba(236, 72, 153, 0.3);
+  animation: pt-flow 5.2s ease-in-out infinite;
+}
+
+.pt-solo-ensemble {
+  background-image: linear-gradient(115deg, #7c2d12, #ea580c, #d97706, #b45309, #7c2d12);
+  box-shadow: 0 2px 10px rgba(234, 88, 12, 0.28);
+  animation: pt-flow 5.4s ease-in-out infinite;
+}
+
+.pt-tensor-berserk {
+  background-image: linear-gradient(120deg, #9f1239, #e11d48, #4f46e5, #0284c7, #9f1239);
+  background-size: 320% 320%;
+  box-shadow: 0 2px 12px rgba(225, 29, 72, 0.34);
+  animation: pt-flow 4.2s linear infinite;
+}
+
+.pt-val-winner {
+  background-image: linear-gradient(115deg, #064e3b, #0d9488, #16a34a, #0f766e, #064e3b);
+  box-shadow: 0 2px 10px rgba(13, 148, 136, 0.28);
+  animation: pt-flow 5.6s ease-in-out infinite;
+}
+
+.pt-loss-top {
+  background-image: linear-gradient(120deg, #7f1d1d, #991b1b, #b45309, #ca8a04, #7f1d1d);
+  box-shadow: 0 2px 12px rgba(202, 138, 4, 0.34);
+  animation: pt-flow 4.5s ease-in-out infinite;
+}
+
+.pt-bug-hunter {
+  background-image: linear-gradient(120deg, #111827, #14532d, #65a30d, #15803d, #111827);
+  box-shadow: 0 2px 10px rgba(101, 163, 13, 0.3);
+  animation: pt-flow 4.8s ease-in-out infinite;
+}
+
+.pt-vibecoder-80 {
+  background-image: linear-gradient(115deg, #0891b2, #3b82f6, #a855f7, #ec4899, #0891b2);
+  background-size: 320% 320%;
+  box-shadow: 0 2px 12px rgba(168, 85, 247, 0.35);
+  animation: pt-flow 4.1s linear infinite;
+}
+
+.pt-catboost-witness {
+  background-image: linear-gradient(115deg, #78350f, #b45309, #ca8a04, #0369a1, #78350f);
+  box-shadow: 0 2px 10px rgba(202, 138, 4, 0.3);
+  animation: pt-flow 5s ease-in-out infinite;
+}
+
+.pt-fit-predict {
+  background-image: linear-gradient(115deg, #0f172a, #1d4ed8, #0284c7, #1e40af, #0f172a);
+  box-shadow: 0 2px 10px rgba(2, 132, 199, 0.28);
+  animation: pt-flow 5.6s ease-in-out infinite;
+}
+
+.pt-no-split {
+  background-image: linear-gradient(115deg, #7f1d1d, #dc2626, #ea580c, #b91c1c, #7f1d1d);
+  box-shadow: 0 2px 10px rgba(220, 38, 38, 0.32);
+  animation: pt-flow 4.4s ease-in-out infinite;
+}
+
+.pt-meme-chief {
+  background-image: linear-gradient(115deg, #be185d, #7e22ce, #0369a1, #047857, #b45309, #be185d);
+  background-size: 320% 320%;
+  box-shadow: 0 2px 12px rgba(190, 24, 93, 0.32);
+  animation: pt-flow 4.3s linear infinite;
+}
+
+.pt-early-elephant {
+  background-image: linear-gradient(120deg, #451a03, #92400e, #b45309, #78350f, #451a03);
+  box-shadow: 0 2px 10px rgba(180, 83, 9, 0.32);
+  animation: pt-flow 5.5s ease-in-out infinite;
+}
+
+@keyframes pt-flow {
+  0%,
+  100% {
+    background-position: 0% 50%;
+  }
+  50% {
+    background-position: 100% 50%;
+  }
+}
+
+@keyframes pt-sheen {
+  0%,
+  18% {
+    left: -58%;
+  }
+  58%,
+  100% {
+    left: 138%;
+  }
+}
+
+/* ---------- Фоновые паттерны шапки профиля ---------- */
+.pb-banner {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+}
+
+.pb-banner[data-banner]:not([data-banner='none'])::before,
+.pb-banner[data-banner]:not([data-banner='none'])::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  opacity: var(--pb-op-max, 1);
+}
+
+.pb-banner[data-banner='matrix-grid'] {
+  background-image:
+    radial-gradient(circle at 86% 18%, color-mix(in srgb, var(--accent-2) 32%, transparent), transparent 54%),
+    radial-gradient(circle at 12% 86%, color-mix(in srgb, var(--ok) 24%, transparent), transparent 52%),
+    radial-gradient(color-mix(in srgb, var(--accent-2) 55%, transparent) 1.5px, transparent 1.5px),
+    linear-gradient(
+      to right,
+      color-mix(in srgb, var(--accent-2) 24%, transparent) 1px,
+      transparent 1px
+    ),
+    linear-gradient(
+      to bottom,
+      color-mix(in srgb, var(--accent-2) 24%, transparent) 1px,
+      transparent 1px
+    ),
+    linear-gradient(
+      to right,
+      color-mix(in srgb, var(--ok) 13%, transparent) 1px,
+      transparent 1px
+    ),
+    linear-gradient(
+      to bottom,
+      color-mix(in srgb, var(--ok) 13%, transparent) 1px,
+      transparent 1px
+    );
+  background-size:
+    100% 100%,
+    100% 100%,
+    16px 16px,
+    48px 48px,
+    48px 48px,
+    16px 16px,
+    16px 16px;
+  animation: pb-grid-drift 18s linear infinite;
+}
+
+.pb-banner[data-banner='matrix-grid']::before {
+  background: linear-gradient(
+    115deg,
+    transparent 34%,
+    color-mix(in srgb, var(--accent-2) 22%, transparent) 48%,
+    color-mix(in srgb, var(--ok) 24%, transparent) 52%,
+    transparent 66%
+  );
+  animation: pb-sweep-x 8s ease-in-out infinite;
+}
+
+.pb-banner[data-banner='matrix-grid']::after {
+  background:
+    radial-gradient(circle at 86% 18%, color-mix(in srgb, var(--accent-2) 30%, transparent), transparent 52%),
+    radial-gradient(circle at 12% 86%, color-mix(in srgb, var(--ok) 22%, transparent), transparent 50%);
+  animation: pb-breathe 6s ease-in-out infinite;
+}
+
+.pb-banner[data-banner='starfield'] {
+  background-image:
+    radial-gradient(ellipse 64% 82% at 88% 18%, color-mix(in srgb, var(--accent) 30%, transparent), transparent 70%),
+    radial-gradient(ellipse 60% 76% at 14% 86%, color-mix(in srgb, var(--accent-2) 28%, transparent), transparent 72%),
+    linear-gradient(125deg, rgba(168, 85, 247, 0.16), rgba(14, 165, 233, 0.16) 55%, rgba(255, 46, 147, 0.14)),
+    radial-gradient(2.5px 2.5px at 14% 26%, rgba(255, 255, 255, 0.92), transparent),
+    radial-gradient(2px 2px at 41% 18%, #38bdf8, transparent),
+    radial-gradient(2.5px 2.5px at 74% 34%, #fde047, transparent),
+    radial-gradient(2px 2px at 87% 68%, #f472b6, transparent),
+    radial-gradient(2px 2px at 26% 74%, #a78bfa, transparent),
+    radial-gradient(1.5px 1.5px at 56% 58%, rgba(255, 255, 255, 0.78), transparent),
+    radial-gradient(2px 2px at 64% 16%, #38bdf8, transparent),
+    radial-gradient(1.5px 1.5px at 32% 46%, rgba(255, 255, 255, 0.75), transparent);
+  background-size:
+    100% 100%,
+    100% 100%,
+    100% 100%,
+    200px 130px,
+    200px 130px,
+    200px 130px,
+    200px 130px,
+    140px 95px,
+    140px 95px,
+    140px 95px,
+    140px 95px;
+  animation: pb-star-drift 32s linear infinite;
+}
+
+.pb-banner[data-banner='starfield']::before {
+  inset: -18%;
+  background:
+    radial-gradient(ellipse 56% 68% at 78% 26%, color-mix(in srgb, var(--accent) 28%, transparent), transparent 68%),
+    radial-gradient(ellipse 54% 66% at 24% 76%, color-mix(in srgb, var(--accent-2) 26%, transparent), transparent 70%);
+  animation: pb-nebula-float 16s ease-in-out infinite alternate;
+}
+
+.pb-banner[data-banner='starfield']::after {
+  inset: auto;
+  top: 22%;
+  left: -30%;
+  width: 160%;
+  height: 2px;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0) 32%,
+    rgba(255, 255, 255, 0.9) 50%,
+    rgba(56, 189, 248, 0.65) 58%,
+    transparent 74%
+  );
+  transform-origin: center;
+  opacity: 0;
+  animation: pb-meteor 9s cubic-bezier(0.2, 0.8, 0.3, 1) infinite;
+}
+
+.pb-banner[data-banner='panda-lattice'] {
+  background-image:
+    radial-gradient(circle at 86% 20%, rgba(45, 212, 191, 0.3), transparent 56%),
+    radial-gradient(circle at 12% 86%, rgba(56, 189, 248, 0.24), transparent 54%),
+    repeating-linear-gradient(
+      45deg,
+      rgba(45, 212, 191, 0.22) 0 7px,
+      transparent 7px 18px
+    ),
+    repeating-linear-gradient(
+      -45deg,
+      rgba(16, 185, 129, 0.18) 0 7px,
+      transparent 7px 18px
+    ),
+    linear-gradient(135deg, rgba(13, 148, 136, 0.14), rgba(56, 189, 248, 0.12));
+  background-size: 100% 100%, 100% 100%, auto, auto, 240% 240%;
+  animation: pb-wash-flow 14s ease-in-out infinite;
+}
+
+.pb-banner[data-banner='panda-lattice']::before {
+  background: linear-gradient(
+    115deg,
+    transparent 32%,
+    rgba(45, 212, 191, 0.2) 48%,
+    rgba(16, 185, 129, 0.22) 52%,
+    transparent 68%
+  );
+  animation: pb-sweep-x 10s ease-in-out infinite;
+}
+
+.pb-banner[data-banner='panda-lattice']::after {
+  inset: -14%;
+  background:
+    radial-gradient(circle at 80% 22%, rgba(45, 212, 191, 0.24), transparent 54%),
+    radial-gradient(circle at 20% 80%, rgba(56, 189, 248, 0.2), transparent 54%);
+  animation: pb-nebula-float 13s ease-in-out infinite alternate;
+}
+
+.pb-banner[data-banner='synth-wave'] {
+  background-image:
+    radial-gradient(
+      circle at 86% 24%,
+      rgba(253, 224, 71, 0.56) 0%,
+      rgba(251, 146, 60, 0.4) 13%,
+      rgba(255, 46, 147, 0.34) 26%,
+      transparent 52%
+    ),
+    linear-gradient(
+      180deg,
+      rgba(168, 85, 247, 0.24) 0%,
+      rgba(255, 46, 147, 0.22) 48%,
+      rgba(6, 182, 212, 0.24) 100%
+    ),
+    repeating-linear-gradient(
+      to bottom,
+      transparent 0 9px,
+      rgba(255, 46, 147, 0.22) 9px 11px
+    ),
+    repeating-linear-gradient(
+      to right,
+      rgba(34, 211, 238, 0.11) 0 1px,
+      transparent 1px 36px
+    );
+  background-size: 100% 100%, 100% 100%, 100% 11px, 36px 100%;
+  animation: pb-synth-scroll 4.5s linear infinite;
+}
+
+.pb-banner[data-banner='synth-wave']::before {
+  background: radial-gradient(
+    circle at 86% 24%,
+    rgba(253, 224, 71, 0.38) 0%,
+    rgba(251, 146, 60, 0.24) 18%,
+    rgba(255, 46, 147, 0.16) 34%,
+    transparent 56%
+  );
+  transform-origin: 86% 24%;
+  animation: pb-sun-pulse 5.5s ease-in-out infinite;
+}
+
+.pb-banner[data-banner='synth-wave']::after {
+  inset: 0;
+  bottom: auto;
+  height: 36%;
+  background: linear-gradient(
+    to bottom,
+    transparent 0%,
+    rgba(255, 46, 147, 0.12) 45%,
+    rgba(34, 211, 238, 0.14) 55%,
+    transparent 100%
+  );
+  animation: pb-crt-beam 7s ease-in-out infinite;
+}
+
+.pb-banner[data-banner='neural-mesh'] {
+  background-image:
+    radial-gradient(circle at 86% 22%, rgba(168, 85, 247, 0.32), transparent 55%),
+    radial-gradient(circle at 14% 84%, rgba(56, 189, 248, 0.26), transparent 54%),
+    radial-gradient(2.2px 2.2px at 18px 18px, rgba(192, 132, 252, 0.72), transparent),
+    radial-gradient(2.2px 2.2px at 0 0, rgba(56, 189, 248, 0.65), transparent),
+    repeating-linear-gradient(45deg, transparent 0 24px, rgba(168, 85, 247, 0.16) 24px 25.5px),
+    repeating-linear-gradient(-45deg, transparent 0 24px, rgba(56, 189, 248, 0.15) 24px 25.5px),
+    linear-gradient(135deg, rgba(49, 46, 129, 0.26), rgba(30, 27, 75, 0.18));
+  background-size: 100% 100%, 100% 100%, 36px 36px, 36px 36px, auto, auto, 100% 100%;
+  animation: pb-neural-nodes 12s linear infinite;
+}
+
+.pb-banner[data-banner='neural-mesh']::before {
+  background: linear-gradient(
+    115deg,
+    transparent 32%,
+    rgba(168, 85, 247, 0.24) 48%,
+    rgba(56, 189, 248, 0.24) 52%,
+    transparent 68%
+  );
+  animation: pb-sweep-x 6.5s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+.pb-banner[data-banner='neural-mesh']::after {
+  background:
+    radial-gradient(circle at 86% 22%, rgba(168, 85, 247, 0.28), transparent 52%),
+    radial-gradient(circle at 14% 84%, rgba(56, 189, 248, 0.24), transparent 52%);
+  animation: pb-breathe 5s ease-in-out infinite;
+}
+
+.pb-banner[data-banner='corr-heatmap'] {
+  background-image:
+    radial-gradient(circle at 84% 20%, rgba(236, 72, 153, 0.24), transparent 54%),
+    radial-gradient(circle at 14% 82%, rgba(34, 211, 238, 0.22), transparent 52%),
+    repeating-linear-gradient(
+      90deg,
+      rgba(59, 130, 246, 0.18) 0 22px,
+      rgba(168, 85, 247, 0.16) 22px 44px,
+      rgba(236, 72, 153, 0.18) 44px 66px,
+      rgba(245, 158, 11, 0.16) 66px 88px
+    ),
+    repeating-linear-gradient(
+      180deg,
+      rgba(20, 184, 166, 0.18) 0 22px,
+      rgba(99, 102, 241, 0.14) 22px 44px,
+      rgba(244, 63, 94, 0.16) 44px 66px,
+      rgba(56, 189, 248, 0.16) 66px 88px
+    );
+  background-size: 100% 100%, 100% 100%, 88px 88px, 88px 88px;
+  animation: pb-heatmap-flow 16s linear infinite;
+}
+
+.pb-banner[data-banner='corr-heatmap']::before {
+  background: linear-gradient(
+    115deg,
+    transparent 34%,
+    rgba(255, 255, 255, 0.14) 50%,
+    transparent 66%
+  );
+  animation: pb-sweep-x 9s ease-in-out infinite;
+}
+
+.pb-banner[data-banner='corr-heatmap']::after {
+  display: none;
+}
+
+.pb-banner[data-banner='crt-terminal'] {
+  background-image:
+    radial-gradient(circle at 86% 24%, rgba(16, 185, 129, 0.3), transparent 56%),
+    radial-gradient(circle at 14% 82%, rgba(163, 230, 53, 0.18), transparent 52%),
+    repeating-linear-gradient(
+      to bottom,
+      rgba(16, 185, 129, 0.08) 0 3px,
+      rgba(6, 78, 59, 0.28) 3px 5px
+    ),
+    linear-gradient(90deg, rgba(16, 185, 129, 0.16), transparent 65%);
+  background-size: 100% 100%, 100% 100%, 100% 5px, 100% 100%;
+  animation: pb-crt-lines 1.1s linear infinite;
+}
+
+.pb-banner[data-banner='crt-terminal']::before {
+  inset: 0;
+  bottom: auto;
+  height: 42%;
+  background: linear-gradient(
+    to bottom,
+    transparent 0%,
+    rgba(16, 185, 129, 0.05) 28%,
+    rgba(52, 211, 153, 0.28) 52%,
+    rgba(163, 230, 53, 0.14) 58%,
+    transparent 100%
+  );
+  animation: pb-crt-beam 5.5s linear infinite;
+}
+
+.pb-banner[data-banner='crt-terminal']::after {
+  background:
+    radial-gradient(circle at 86% 24%, rgba(16, 185, 129, 0.26), transparent 54%),
+    radial-gradient(circle at 14% 82%, rgba(163, 230, 53, 0.16), transparent 50%);
+  animation: pb-breathe 4.5s ease-in-out infinite;
+}
+
+.pb-banner[data-banner='loss-landscape'] {
+  background-image:
+    radial-gradient(ellipse 68% 92% at 86% 26%, rgba(250, 204, 21, 0.34), rgba(249, 115, 22, 0.24) 36%, transparent 66%),
+    repeating-radial-gradient(
+      ellipse 120% 90% at 86% 28%,
+      transparent 0 18px,
+      rgba(249, 115, 22, 0.2) 18px 20px,
+      transparent 20px 38px,
+      rgba(239, 68, 68, 0.18) 38px 40px
+    ),
+    linear-gradient(125deg, rgba(127, 29, 29, 0.32), rgba(234, 88, 12, 0.2) 55%, rgba(202, 138, 4, 0.22));
+  background-size: 100% 100%, 100% 100%, 240% 240%;
+  animation: pb-loss-flow 12s ease-in-out infinite;
+}
+
+.pb-banner[data-banner='loss-landscape']::before {
+  background: radial-gradient(
+    ellipse 68% 92% at 86% 26%,
+    rgba(250, 204, 21, 0.3),
+    rgba(249, 115, 22, 0.2) 38%,
+    transparent 66%
+  );
+  transform-origin: 86% 26%;
+  animation: pb-sun-pulse 6s ease-in-out infinite;
+}
+
+.pb-banner[data-banner='loss-landscape']::after {
+  background: radial-gradient(
+    ellipse 70% 90% at 86% 28%,
+    transparent 28%,
+    rgba(251, 146, 60, 0.3) 34%,
+    rgba(239, 68, 68, 0.18) 38%,
+    transparent 46%
+  );
+  transform-origin: 86% 28%;
+  animation: pb-contour-ripple 7s ease-out infinite;
+}
+
+.pb-banner[data-banner='aurora-wave'] {
+  background-image:
+    radial-gradient(circle at 82% 18%, rgba(45, 212, 191, 0.34), transparent 58%),
+    radial-gradient(circle at 18% 82%, rgba(168, 85, 247, 0.3), transparent 58%),
+    linear-gradient(
+      118deg,
+      rgba(16, 185, 129, 0.24) 0%,
+      rgba(6, 182, 212, 0.28) 28%,
+      rgba(124, 58, 237, 0.28) 58%,
+      rgba(45, 212, 191, 0.24) 84%,
+      rgba(56, 189, 248, 0.24) 100%
+    );
+  background-size: 100% 100%, 100% 100%, 240% 240%;
+  animation: pb-aurora-shift 14s ease-in-out infinite;
+}
+
+.pb-banner[data-banner='aurora-wave']::before {
+  inset: -25%;
+  background: linear-gradient(
+    62deg,
+    transparent 10%,
+    rgba(45, 212, 191, 0.28) 32%,
+    rgba(168, 85, 247, 0.26) 56%,
+    rgba(56, 189, 248, 0.24) 76%,
+    transparent 92%
+  );
+  animation: pb-aurora-curtain 11s ease-in-out infinite alternate;
+}
+
+.pb-banner[data-banner='aurora-wave']::after {
+  background:
+    radial-gradient(circle at 82% 18%, rgba(45, 212, 191, 0.26), transparent 56%),
+    radial-gradient(circle at 18% 82%, rgba(168, 85, 247, 0.24), transparent 56%);
+  animation: pb-breathe 8s ease-in-out infinite;
+}
+
+.pb-banner[data-banner='pixel-sunset'] {
+  background-image:
+    radial-gradient(
+      circle at 86% 62%,
+      rgba(254, 240, 138, 0.56) 0 12%,
+      rgba(251, 146, 60, 0.42) 12% 22%,
+      rgba(244, 63, 94, 0.28) 22% 33%,
+      transparent 48%
+    ),
+    linear-gradient(
+      to bottom,
+      rgba(76, 29, 149, 0.3) 0 20%,
+      rgba(190, 24, 93, 0.26) 20% 42%,
+      rgba(234, 88, 12, 0.25) 42% 64%,
+      rgba(250, 204, 21, 0.24) 64% 80%,
+      rgba(15, 23, 42, 0.24) 80% 100%
+    ),
+    repeating-linear-gradient(to bottom, transparent 0 7px, rgba(0, 0, 0, 0.08) 7px 8px);
+  background-size: 100% 100%, 100% 100%, 100% 8px;
+  animation: pb-sunset-lines 6s linear infinite;
+}
+
+.pb-banner[data-banner='pixel-sunset']::before {
+  background: radial-gradient(
+    circle at 86% 62%,
+    rgba(254, 240, 138, 0.36) 0%,
+    rgba(251, 146, 60, 0.24) 24%,
+    rgba(244, 63, 94, 0.16) 40%,
+    transparent 60%
+  );
+  transform-origin: 86% 62%;
+  animation: pb-sun-pulse 6.5s ease-in-out infinite;
+}
+
+.pb-banner[data-banner='pixel-sunset']::after {
+  inset: auto -12% 0 -12%;
+  height: 32%;
+  background: linear-gradient(
+    90deg,
+    transparent 8%,
+    rgba(250, 204, 21, 0.22) 32%,
+    rgba(244, 63, 94, 0.2) 56%,
+    rgba(251, 146, 60, 0.2) 78%,
+    transparent 94%
+  );
+  animation: pb-horizon-shimmer 7.5s ease-in-out infinite alternate;
+}
+
+:root[data-scheme='light'] .pb-banner[data-banner]::before,
+:root[data-scheme='light'] .pb-banner[data-banner]::after {
+  --pb-op-min: 0.34;
+  --pb-op-max: 0.65;
+}
+
+:root[data-scheme='light'] .pb-banner[data-banner='starfield'] {
+  background-image:
+    radial-gradient(ellipse 64% 82% at 88% 18%, color-mix(in srgb, var(--accent) 22%, transparent), transparent 70%),
+    radial-gradient(ellipse 60% 76% at 14% 86%, color-mix(in srgb, var(--accent-2) 20%, transparent), transparent 72%),
+    linear-gradient(125deg, rgba(124, 58, 237, 0.1), rgba(2, 132, 199, 0.1) 55%, rgba(219, 39, 119, 0.09)),
+    radial-gradient(2.5px 2.5px at 14% 26%, #4338ca, transparent),
+    radial-gradient(2px 2px at 41% 18%, #0284c7, transparent),
+    radial-gradient(2.5px 2.5px at 74% 34%, #d97706, transparent),
+    radial-gradient(2px 2px at 87% 68%, #db2777, transparent),
+    radial-gradient(2px 2px at 26% 74%, #7c3aed, transparent),
+    radial-gradient(1.5px 1.5px at 56% 58%, #0f766e, transparent),
+    radial-gradient(2px 2px at 64% 16%, #2563eb, transparent),
+    radial-gradient(1.5px 1.5px at 32% 46%, #9333ea, transparent);
+}
+
+:root[data-scheme='light'] .pb-banner[data-banner='starfield']::after {
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(67, 56, 202, 0) 32%,
+    rgba(67, 56, 202, 0.68) 50%,
+    rgba(2, 132, 199, 0.52) 58%,
+    transparent 74%
+  );
+}
+
+:root[data-scheme='light'] .pb-banner[data-banner='panda-lattice'] {
+  background-image:
+    radial-gradient(circle at 86% 20%, rgba(13, 148, 136, 0.24), transparent 56%),
+    radial-gradient(circle at 12% 86%, rgba(2, 132, 199, 0.2), transparent 54%),
+    repeating-linear-gradient(
+      45deg,
+      rgba(13, 148, 136, 0.19) 0 7px,
+      transparent 7px 18px
+    ),
+    repeating-linear-gradient(
+      -45deg,
+      rgba(5, 150, 105, 0.15) 0 7px,
+      transparent 7px 18px
+    ),
+    linear-gradient(135deg, rgba(20, 184, 166, 0.12), rgba(14, 165, 233, 0.1));
+}
+
+:root[data-scheme='light'] .pb-banner[data-banner='synth-wave'] {
+  background-image:
+    radial-gradient(
+      circle at 86% 24%,
+      rgba(245, 158, 11, 0.42) 0%,
+      rgba(249, 115, 22, 0.3) 14%,
+      rgba(219, 39, 119, 0.24) 28%,
+      transparent 54%
+    ),
+    linear-gradient(
+      180deg,
+      rgba(124, 58, 237, 0.16) 0%,
+      rgba(219, 39, 119, 0.15) 48%,
+      rgba(8, 145, 178, 0.16) 100%
+    ),
+    repeating-linear-gradient(
+      to bottom,
+      transparent 0 9px,
+      rgba(219, 39, 119, 0.15) 9px 11px
+    ),
+    repeating-linear-gradient(
+      to right,
+      rgba(2, 132, 199, 0.1) 0 1px,
+      transparent 1px 36px
+    );
+}
+
+:root[data-scheme='light'] .pb-banner[data-banner='neural-mesh'] {
+  background-image:
+    radial-gradient(circle at 86% 22%, rgba(124, 58, 237, 0.18), transparent 55%),
+    radial-gradient(circle at 14% 84%, rgba(2, 132, 199, 0.16), transparent 54%),
+    radial-gradient(2.2px 2.2px at 18px 18px, rgba(109, 40, 217, 0.55), transparent),
+    radial-gradient(2.2px 2.2px at 0 0, rgba(3, 105, 161, 0.52), transparent),
+    repeating-linear-gradient(45deg, transparent 0 24px, rgba(124, 58, 237, 0.13) 24px 25.5px),
+    repeating-linear-gradient(-45deg, transparent 0 24px, rgba(2, 132, 199, 0.12) 24px 25.5px),
+    linear-gradient(135deg, rgba(139, 92, 246, 0.12), rgba(14, 165, 233, 0.1));
+}
+
+:root[data-scheme='light'] .pb-banner[data-banner='corr-heatmap'] {
+  background-image:
+    radial-gradient(circle at 84% 20%, rgba(219, 39, 119, 0.14), transparent 54%),
+    radial-gradient(circle at 14% 82%, rgba(8, 145, 178, 0.14), transparent 52%),
+    repeating-linear-gradient(
+      90deg,
+      rgba(37, 99, 235, 0.12) 0 22px,
+      rgba(124, 58, 237, 0.1) 22px 44px,
+      rgba(219, 39, 119, 0.12) 44px 66px,
+      rgba(217, 119, 6, 0.11) 66px 88px
+    ),
+    repeating-linear-gradient(
+      180deg,
+      rgba(13, 148, 136, 0.12) 0 22px,
+      rgba(79, 70, 229, 0.09) 22px 44px,
+      rgba(225, 29, 72, 0.1) 44px 66px,
+      rgba(2, 132, 199, 0.11) 66px 88px
+    );
+}
+
+:root[data-scheme='light'] .pb-banner[data-banner='corr-heatmap']::before {
+  background: linear-gradient(
+    115deg,
+    transparent 34%,
+    rgba(99, 102, 241, 0.14) 50%,
+    transparent 66%
+  );
+}
+
+:root[data-scheme='light'] .pb-banner[data-banner='crt-terminal'] {
+  background-image:
+    radial-gradient(circle at 86% 24%, rgba(5, 150, 105, 0.2), transparent 56%),
+    radial-gradient(circle at 14% 82%, rgba(101, 163, 13, 0.15), transparent 52%),
+    repeating-linear-gradient(
+      to bottom,
+      transparent 0 4px,
+      rgba(5, 150, 105, 0.11) 4px 5px
+    ),
+    linear-gradient(90deg, rgba(16, 185, 129, 0.12), transparent 65%);
+}
+
+:root[data-scheme='light'] .pb-banner[data-banner='loss-landscape'] {
+  background-image:
+    radial-gradient(ellipse 68% 92% at 86% 26%, rgba(245, 158, 11, 0.26), rgba(234, 88, 12, 0.16) 38%, transparent 66%),
+    repeating-radial-gradient(
+      ellipse 120% 90% at 86% 28%,
+      transparent 0 18px,
+      rgba(234, 88, 12, 0.15) 18px 20px,
+      transparent 20px 38px,
+      rgba(220, 38, 38, 0.12) 38px 40px
+    ),
+    linear-gradient(125deg, rgba(220, 38, 38, 0.12), rgba(234, 88, 12, 0.1) 55%, rgba(217, 119, 6, 0.12));
+}
+
+:root[data-scheme='light'] .pb-banner[data-banner='aurora-wave'] {
+  background-image:
+    radial-gradient(circle at 82% 18%, rgba(13, 148, 136, 0.22), transparent 58%),
+    radial-gradient(circle at 18% 82%, rgba(124, 58, 237, 0.18), transparent 58%),
+    linear-gradient(
+      118deg,
+      rgba(5, 150, 105, 0.15) 0%,
+      rgba(8, 145, 178, 0.18) 28%,
+      rgba(109, 40, 217, 0.16) 58%,
+      rgba(13, 148, 136, 0.15) 84%,
+      rgba(2, 132, 199, 0.16) 100%
+    );
+}
+
+:root[data-scheme='light'] .pb-banner[data-banner='pixel-sunset'] {
+  background-image:
+    radial-gradient(
+      circle at 86% 62%,
+      rgba(250, 204, 21, 0.44) 0 12%,
+      rgba(249, 115, 22, 0.28) 12% 22%,
+      rgba(225, 29, 72, 0.18) 22% 33%,
+      transparent 48%
+    ),
+    linear-gradient(
+      to bottom,
+      rgba(109, 40, 217, 0.16) 0 20%,
+      rgba(219, 39, 119, 0.15) 20% 42%,
+      rgba(234, 88, 12, 0.15) 42% 64%,
+      rgba(217, 119, 6, 0.14) 64% 80%,
+      rgba(15, 23, 42, 0.1) 80% 100%
+    ),
+    repeating-linear-gradient(to bottom, transparent 0 7px, rgba(15, 23, 42, 0.04) 7px 8px);
+}
+
+@keyframes pb-aurora-shift {
+  0%,
+  100% {
+    background-position: 0 0, 0 0, 0% 50%;
+  }
+  50% {
+    background-position: 0 0, 0 0, 100% 50%;
+  }
+}
+
+@keyframes pb-star-drift {
+  from {
+    background-position:
+      0 0,
+      0 0,
+      0 0,
+      0 0,
+      0 0,
+      0 0,
+      0 0,
+      0 0,
+      0 0,
+      0 0,
+      0 0;
+  }
+  to {
+    background-position:
+      0 0,
+      0 0,
+      0 0,
+      200px 0,
+      200px 0,
+      200px 0,
+      200px 0,
+      -140px 0,
+      -140px 0,
+      -140px 0,
+      -140px 0;
+  }
+}
+
+@keyframes pb-grid-drift {
+  from {
+    background-position: 0 0, 0 0, 0 0, 0 0, 0 0, 0 0, 0 0;
+  }
+  to {
+    background-position: 0 0, 0 0, 48px 48px, 48px 48px, 48px 48px, 48px 48px, 48px 48px;
+  }
+}
+
+@keyframes pb-wash-flow {
+  0%,
+  100% {
+    background-position: 0 0, 0 0, 0 0, 0 0, 0% 50%;
+  }
+  50% {
+    background-position: 0 0, 0 0, 0 0, 0 0, 100% 50%;
+  }
+}
+
+@keyframes pb-synth-scroll {
+  from {
+    background-position: 0 0, 0 0, 0 0, 0 0;
+  }
+  to {
+    background-position: 0 0, 0 0, 0 11px, 36px 0;
+  }
+}
+
+@keyframes pb-neural-nodes {
+  from {
+    background-position: 0 0, 0 0, 0 0, 0 0, 0 0, 0 0, 0 0;
+  }
+  to {
+    background-position: 0 0, 0 0, 36px 36px, -36px 36px, 0 0, 0 0, 0 0;
+  }
+}
+
+@keyframes pb-heatmap-flow {
+  from {
+    background-position: 0 0, 0 0, 0 0, 0 0;
+  }
+  to {
+    background-position: 0 0, 0 0, 88px 0, 0 -88px;
+  }
+}
+
+@keyframes pb-crt-lines {
+  from {
+    background-position: 0 0, 0 0, 0 0, 0 0;
+  }
+  to {
+    background-position: 0 0, 0 0, 0 5px, 0 0;
+  }
+}
+
+@keyframes pb-loss-flow {
+  0%,
+  100% {
+    background-position: 0 0, 0 0, 0% 50%;
+  }
+  50% {
+    background-position: 0 0, 0 0, 100% 50%;
+  }
+}
+
+@keyframes pb-sunset-lines {
+  from {
+    background-position: 0 0, 0 0, 0 0;
+  }
+  to {
+    background-position: 0 0, 0 0, 0 8px;
+  }
+}
+
+@keyframes pb-sweep-x {
+  from {
+    transform: translate3d(-100%, 0, 0);
+  }
+  to {
+    transform: translate3d(100%, 0, 0);
+  }
+}
+
+@keyframes pb-breathe {
+  0%,
+  100% {
+    opacity: var(--pb-op-min, 0.5);
+  }
+  50% {
+    opacity: var(--pb-op-max, 1);
+  }
+}
+
+@keyframes pb-nebula-float {
+  from {
+    transform: translate3d(-3%, -2%, 0) scale(1);
+  }
+  to {
+    transform: translate3d(3%, 2%, 0) scale(1.06);
+  }
+}
+
+@keyframes pb-meteor {
+  0%,
+  58% {
+    opacity: 0;
+    transform: rotate(-16deg) translate3d(-45%, 0, 0);
+  }
+  64% {
+    opacity: 0.92;
+  }
+  74% {
+    opacity: 0.72;
+  }
+  80%,
+  100% {
+    opacity: 0;
+    transform: rotate(-16deg) translate3d(55%, 0, 0);
+  }
+}
+
+@keyframes pb-sun-pulse {
+  0%,
+  100% {
+    opacity: var(--pb-op-min, 0.55);
+    transform: scale(0.92);
+  }
+  50% {
+    opacity: var(--pb-op-max, 1);
+    transform: scale(1.12);
+  }
+}
+
+@keyframes pb-crt-beam {
+  from {
+    transform: translate3d(0, -110%, 0);
+  }
+  to {
+    transform: translate3d(0, 290%, 0);
+  }
+}
+
+@keyframes pb-contour-ripple {
+  0% {
+    opacity: var(--pb-op-max, 0.9);
+    transform: scale(0.55);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.35);
+  }
+}
+
+@keyframes pb-aurora-curtain {
+  from {
+    transform: translate3d(-8%, 3%, 0) skewX(-6deg) scale(1);
+  }
+  to {
+    transform: translate3d(8%, -4%, 0) skewX(6deg) scale(1.08);
+  }
+}
+
+@keyframes pb-horizon-shimmer {
+  from {
+    transform: translate3d(-6%, 0, 0);
+  }
+  to {
+    transform: translate3d(6%, 0, 0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pt-badge,
+  .pt-badge::after,
+  .pb-banner,
+  .pb-banner::before,
+  .pb-banner::after {
+    animation: none !important;
+  }
+}

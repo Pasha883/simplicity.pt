@@ -1,0 +1,38 @@
+---
+import type { SigmaPose } from '../scripts/sigma';
+
+interface Props {
+  pose: SigmaPose;
+}
+const { pose } = Astro.props;
+---
+
+<span class="sigma" data-sigma={pose} aria-hidden="true">
+  <img src={`/sigma/${pose}.webp`} width="288" height="192" loading={pose === 'point' ? 'eager' : 'lazy'} alt="" />
+  <canvas width="96" height="96" hidden></canvas>
+</span>
+
+<script>
+  import { mountSigma } from '../scripts/sigma';
+  document.querySelectorAll<HTMLElement>('[data-sigma]').forEach(mountSigma);
+</script>
+
+<style>
+  .sigma {
+    display: block;
+    width: 100%;
+    aspect-ratio: 1;
+    overflow: hidden;
+    pointer-events: none;
+  }
+  img, canvas {
+    display: block;
+    width: 100%;
+    height: auto;
+    image-rendering: pixelated;
+  }
+  .sigma img {
+    width: 300%;
+    max-width: none;
+  }
+</style>

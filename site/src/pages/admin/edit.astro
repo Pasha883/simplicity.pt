@@ -1,0 +1,654 @@
+---
+import 'katex/dist/katex.min.css';
+import '../../styles/prose.css';
+import '../../styles/widgets.css';
+import Admin from '../../layouts/Admin.astro';
+import { getCourses, toDatetimeLocalMsk } from '../../lib/content';
+import { readLessonRaw } from '../../lib/store';
+import { WIDGET_LIST } from '../../lib/widgets';
+import PixelIcon from '../../components/PixelIcon.astro';
+
+const courseSlug = Astro.url.searchParams.get('course') ?? '';
+const lessonSlug = Astro.url.searchParams.get('lesson');
+const courses = await getCourses({ drafts: true });
+const course = courses.find((c) => c.slug === courseSlug);
+if (!course) return Astro.redirect('/admin');
+
+const existing = lessonSlug ? readLessonRaw(courseSlug, lessonSlug) : undefined;
+if (lessonSlug && !existing) return Astro.redirect('/admin');
+
+const nextOrder = Math.max(0, ...course.lessons.map((l) => l.order)) + 1;
+const lastNum = Math.max(0, ...course.lessons.map((l) => Number(l.label.match(/^Урок\s+(\d+)/i)?.[1] ?? 0)));
+const lesson = existing ?? {
+  course: courseSlug,
+  slug: '',
+  title: '',
+  label: `Урок ${lastNum + 1}`,
+  order: nextOrder,
+  date: new Date().toISOString().slice(0, 10),
+  publishAt: '',
+  draft: true,
+  description: '',
+  source: '',
+  body: '',
+};
+const isNew = !existing;
+---
+
+<Admin title={isNew ? 'Новый урок' : lesson.title} active="lessons" wide>
+  <a class="adm-back" href={`/admin#course-${course.slug}`}>← Уроки и курсы</a>
+
+  <div class="adm-head">
+    <div class="adm-head-copy">
+      <span class="adm-kicker mono">{course.title}</span>
+      <h1>{isNew ? 'Новый урок' : 'Редактор урока'}</h1>
+    </div>
+
+    <div class="adm-head-actions">
+      <span id="status" class:list={['adm-badge', isNew ? 'is-muted' : 'is-ok']}>
+        {isNew ? 'не сохранено' : 'сохранено'}
+      </span>
+      {
+        !isNew && (
+          <a class="btn xs" id="view-link" href={`/courses/${lesson.course}/${lesson.slug}`} target="_blank" rel="noopener">
+            <PixelIcon name="ext" size={12} /> На сайт
+          </a>
+        )
+      }
+      {
+        !isNew && (
+          <button class="btn xs danger" id="delete" type="button">
+            <PixelIcon name="trash" size={12} /> В корзину
+          </button>
+        )
+      }
+      <button class="btn small primary" id="save" type="button" title="Ctrl+S">Сохранить</button>
+    </div>
+  </div>
+
+  <div id="restore" class="adm-alert is-err restore-box" hidden>
+    <span>В браузере есть несохранённая версия этого урока.</span>
+    <div class="adm-pill-row">
+      <button class="btn xs" id="restore-yes" type="button">Восстановить</button>
+      <button class="btn xs" id="restore-no" type="button">Удалить её</button>
+    </div>
+  </div>
+
+  <section class="adm-card meta-card">
+    <form id="meta" class="adm-card-body adm-editor-meta" onsubmit="return false">
+      <label class="adm-field adm-span-4">
+        <span>Заголовок</span>
+        <input class="adm-input" name="title" value={lesson.title} required placeholder="Что такое градиентный спуск?" />
+      </label>
+
+      <label class="adm-field adm-span-2">
+        <span>Метка</span>
+        <input class="adm-input" name="label" value={lesson.label} placeholder="Урок 7" />
+      </label>
+
+      <label class="adm-field adm-span-2">
+        <span>Адрес (slug)</span>
+        <input class="adm-input mono" name="slug" value={lesson.slug} placeholder="7" pattern="[a-z0-9][a-z0-9\-]*" required />
+      </label>
+
+      <label class="adm-field adm-span-2">
+        <span>Порядок</span>
+        <input class="adm-input" name="order" type="number" value={lesson.order} />
+      </label>
+
+      <label class="adm-field adm-span-2">
+        <span>Дата</span>
+        <input class="adm-input" name="date" type="date" value={lesson.date} />
+      </label>
+
+      <label class="adm-field adm-span-6">
+        <span>Описание <small>(для списка уроков и превью в Telegram; пусто = первый абзац)</small></span>
+        <input class="adm-input" name="description" value={lesson.description} />
+      </label>
+
+      <label class="adm-field adm-span-6">
+        <span>Отложенный выход (МСК)</span>
+        <div class="pub-row">
+          <input class="adm-input" name="publishAt" type="datetime-local" value={toDatetimeLocalMsk(lesson.publishAt)} />
+          <button type="button" class="btn xs" id="clear-pub" title="Опубликовать сразу">Сразу</button>
+        </div>
+      </label>
+
+      <div class="adm-span-12 meta-foot">
+        <label class="adm-check">
+          <input type="checkbox" name="draft" checked={lesson.draft} />
+          <span>Черновик (виден только тебе)</span>
+        </label>
+        <span class="muted small mono">
+          Адрес: <b>/courses/{lesson.course}/<span id="slug-preview">{lesson.slug || '…'}</span></b>
+        </span>
+      </div>
+    </form>
+  </section>
+
+  <div class="adm-tabs" role="group" aria-label="Режим редактора">
+    <button class="adm-pill is-active" type="button" data-tab="write" aria-pressed="true">Текст</button>
+    <button class="adm-pill" type="button" data-tab="preview" aria-pressed="false">Превью</button>
+  </div>
+
+  <div class="adm-editor" id="editor" data-tab="write">
+    <div class="write-col">
+      <div class="adm-toolbar" id="toolbar">
+        <button type="button" data-cmd="bold" title="Жирный (Ctrl+B)" class="fmt b">Ж</button>
+        <button type="button" data-cmd="italic" title="Курсив (Ctrl+I)" class="fmt i">К</button>
+        <button type="button" data-cmd="strike" title="Зачёркнутый" class="fmt s">S</button>
+        <button type="button" data-cmd="term" title="Термин: ***жирный курсив*** (с розовым маркером)">
+          <PixelIcon name="star" />
+        </button>
+        <span class="sep"></span>
+        <button type="button" data-cmd="h2" title="Заголовок раздела">H2</button>
+        <button type="button" data-cmd="h3" title="Подзаголовок">H3</button>
+        <button type="button" data-cmd="ul" title="Список">
+          <PixelIcon name="list" size={18} />
+        </button>
+        <button type="button" data-cmd="quote" title="Выделенный блок «!» / цитата">
+          <PixelIcon name="quote" />
+        </button>
+        <span class="sep"></span>
+        <button type="button" data-cmd="link" title="Ссылка">
+          <PixelIcon name="link" />
+        </button>
+        <button type="button" data-cmd="code" title="Блок кода">
+          <PixelIcon name="code" />
+        </button>
+        <button type="button" data-cmd="math" title="Формула в строке: $...$">
+          <PixelIcon name="sigma" />
+        </button>
+        <button type="button" data-cmd="mathblock" title="Формула отдельной строкой: $$...$$">
+          <PixelIcon name="sigmabox" size={20} />
+        </button>
+        <button type="button" data-cmd="table" title="Таблица">
+          <PixelIcon name="table" size={20} />
+        </button>
+        <button type="button" data-cmd="image" title="Картинка (или Ctrl+V / перетащить в текст)">
+          <PixelIcon name="image" size={22} />
+        </button>
+        <div class="wdrop" id="wdrop">
+          <button type="button" id="widget-btn" title="Вставить интерактивный виджет">+ Виджет</button>
+          <div class="wdrop-menu" id="widget-menu" hidden>
+            {
+              WIDGET_LIST.map((w) => (
+                <button type="button" class="wdrop-item" data-snippet={w.snippet}>
+                  <b>{w.exe}</b>
+                  <small>{w.summary}</small>
+                </button>
+              ))
+            }
+          </div>
+        </div>
+        <input
+          type="file"
+          id="image-input"
+          accept="image/png,image/jpeg,image/gif,image/webp,video/mp4,video/webm"
+          multiple
+          hidden
+        />
+      </div>
+      <textarea
+        id="body"
+        class="adm-md-input"
+        spellcheck="true"
+        placeholder="Пиши здесь. Картинки можно вставлять через Ctrl+V или перетаскивать прямо сюда."
+        >{lesson.body}</textarea
+      >
+    </div>
+
+    <div class="preview-col">
+      <div class="adm-preview-pane" id="preview-pane">
+        <h1 class="pv-title" id="pv-title"></h1>
+        <div class="prose" id="preview"></div>
+      </div>
+    </div>
+  </div>
+
+  <script
+    is:inline
+    type="application/json"
+    id="initial"
+    set:html={JSON.stringify({ course: lesson.course, originalSlug: isNew ? '' : lesson.slug, source: lesson.source }).replace(/</g, '\\u003c')}
+  />
+</Admin>
+
+<style>
+  .restore-box {
+    margin-bottom: 1rem;
+  }
+
+  .restore-box[hidden] {
+    display: none;
+  }
+
+  .meta-card {
+    margin-bottom: 1.25rem;
+  }
+
+  .pub-row {
+    display: flex;
+    gap: 0.45rem;
+    align-items: center;
+  }
+
+  .pub-row .adm-input {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .meta-foot {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem 1rem;
+    padding-top: 0.35rem;
+    border-top: var(--border-subtle);
+  }
+
+  .fmt {
+    font-family: var(--font-body) !important;
+    font-size: 0.95rem !important;
+  }
+
+  .fmt.b {
+    font-weight: 800 !important;
+  }
+
+  .fmt.i {
+    font-style: italic;
+  }
+
+  .fmt.s {
+    text-decoration: line-through;
+    text-decoration-color: var(--accent);
+    text-decoration-thickness: 2px;
+  }
+
+  .wdrop {
+    position: relative;
+    display: inline-flex;
+  }
+
+  #widget-btn {
+    width: auto !important;
+    padding-inline: 0.6rem !important;
+    font-family: var(--font-pixel) !important;
+    font-size: 1rem !important;
+    color: var(--accent-ink) !important;
+  }
+
+  #widget-btn:hover {
+    color: var(--on-accent) !important;
+  }
+
+  .wdrop-menu {
+    position: absolute;
+    left: 0;
+    top: calc(100% + 6px);
+    z-index: 45;
+    width: min(350px, 88vw);
+    max-height: 60vh;
+    overflow-y: auto;
+    background: var(--panel);
+    border: var(--border-strong);
+    box-shadow: var(--shadow);
+    display: grid;
+    padding: 0.35rem;
+    gap: 0.25rem;
+  }
+
+  .wdrop-menu[hidden] {
+    display: none;
+  }
+
+  .wdrop-item {
+    display: flex !important;
+    flex-direction: column;
+    align-items: flex-start !important;
+    justify-content: flex-start !important;
+    width: 100% !important;
+    height: auto !important;
+    padding: 0.45rem 0.55rem !important;
+    text-align: left;
+    gap: 0.15rem;
+    border: 1.5px solid transparent !important;
+    background: var(--panel-2) !important;
+  }
+
+  .wdrop-item:hover {
+    border-color: var(--accent) !important;
+    background: var(--panel) !important;
+    color: var(--fg) !important;
+  }
+
+  .wdrop-item b {
+    font-family: var(--font-mono);
+    font-size: 0.84rem;
+    color: var(--accent-2);
+  }
+
+  .wdrop-item small {
+    font-size: 0.78rem;
+    color: var(--muted);
+    line-height: 1.25;
+  }
+</style>
+
+<script>
+  import { mountWidgets } from '../../scripts/widgets';
+  const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
+  const init = JSON.parse($('initial').textContent!);
+  const meta = $<HTMLFormElement>('meta');
+  const body = $<HTMLTextAreaElement>('body');
+  const statusEl = $('status');
+  const toast = (m: string, k?: string) => (window as any).toast(m, k);
+  let originalSlug: string = init.originalSlug;
+  let dirty = false;
+  let saving = false;
+
+  const field = (n: string) => meta.elements.namedItem(n) as HTMLInputElement;
+  const draftKey = () => `draft:${init.course}/${originalSlug || 'new'}`;
+
+  function data() {
+    return {
+      course: init.course,
+      originalSlug,
+      source: init.source,
+      title: field('title').value,
+      label: field('label').value,
+      slug: field('slug').value.trim(),
+      order: Number(field('order').value),
+      date: field('date').value,
+      publishAt: field('publishAt').value || undefined,
+      description: field('description').value,
+      draft: field('draft').checked,
+      body: body.value,
+    };
+  }
+  document.getElementById('clear-pub')?.addEventListener('click', () => {
+    field('publishAt').value = '';
+    setDirty(true);
+    schedulePreview();
+  });
+
+  function setDirty(v: boolean) {
+    dirty = v;
+    statusEl.textContent = v ? '● не сохранено' : 'сохранено ✓';
+    statusEl.className = v ? 'adm-badge is-sched' : 'adm-badge is-ok';
+    if (v) localStorage.setItem(draftKey(), JSON.stringify({ ...data(), at: Date.now() }));
+  }
+
+  // Автоадрес для нового урока
+  const TR: Record<string, string> = { а:'a',б:'b',в:'v',г:'g',д:'d',е:'e',ё:'e',ж:'zh',з:'z',и:'i',й:'y',к:'k',л:'l',м:'m',н:'n',о:'o',п:'p',р:'r',с:'s',т:'t',у:'u',ф:'f',х:'h',ц:'c',ч:'ch',ш:'sh',щ:'sch',ъ:'',ы:'y',ь:'',э:'e',ю:'yu',я:'ya' };
+  const slugify = (s: string) =>
+    s.toLowerCase().split('').map((c) => TR[c] ?? c).join('').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60);
+  let slugTouched = Boolean(originalSlug);
+  field('slug').addEventListener('input', () => (slugTouched = true));
+  const autoSlug = () => {
+    if (slugTouched) return;
+    const m = field('label').value.match(/^урок\s+(\d+[а-я]?)$/i);
+    field('slug').value = m ? slugify(m[1]) : slugify(field('title').value);
+  };
+  field('title').addEventListener('input', autoSlug);
+  field('label').addEventListener('input', autoSlug);
+  if (!originalSlug) autoSlug();
+
+  // Превью
+  let pvTimer: number | undefined;
+  let pvSeq = 0;
+  async function renderPreview() {
+    const seq = ++pvSeq;
+    const res = await fetch('/admin/api/preview', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ body: body.value, title: field('title').value }),
+    });
+    if (!res.ok || seq !== pvSeq) return;
+    const { html, titleHtml } = await res.json();
+    $('preview').innerHTML = html;
+    $('pv-title').innerHTML = titleHtml;
+    mountWidgets($('preview'));
+  }
+  const schedulePreview = () => {
+    clearTimeout(pvTimer);
+    pvTimer = window.setTimeout(renderPreview, 350);
+  };
+
+  const onChange = () => {
+    setDirty(true);
+    $('slug-preview').textContent = field('slug').value || '…';
+    schedulePreview();
+  };
+  body.addEventListener('input', onChange);
+  meta.addEventListener('input', onChange);
+  renderPreview();
+
+  // Сохранение
+  async function save() {
+    if (saving) return;
+    if (!meta.reportValidity()) return;
+    saving = true;
+    statusEl.textContent = 'сохраняю…';
+    statusEl.className = 'adm-badge';
+    try {
+      const d = data();
+      const res = await fetch('/admin/api/lesson', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(d),
+      });
+      if (!res.ok) {
+        toast(res.status === 401 ? 'Сессия истекла, войди заново (текст сохранён в браузере)' : await res.text(), 'err');
+        statusEl.textContent = '● ошибка';
+        statusEl.className = 'adm-badge is-err';
+        return;
+      }
+      localStorage.removeItem(draftKey());
+      const wasNew = !originalSlug;
+      originalSlug = d.slug;
+      history.replaceState(null, '', `/admin/edit?course=${d.course}&lesson=${d.slug}`);
+      setDirty(false);
+      toast(d.draft ? 'Сохранено (черновик)' : 'Сохранено и опубликовано ✓');
+      if (wasNew) location.reload();
+      const link = document.getElementById('view-link') as HTMLAnchorElement | null;
+      if (link) link.href = `/courses/${d.course}/${d.slug}`;
+    } finally {
+      saving = false;
+    }
+  }
+  $('save').addEventListener('click', save);
+
+  document.getElementById('delete')?.addEventListener('click', async () => {
+    if (!confirm('Убрать урок в корзину? Файл не удалится насовсем, он переедет в content/.trash.')) return;
+    const res = await fetch(`/admin/api/lesson?course=${init.course}&lesson=${originalSlug}`, { method: 'DELETE' });
+    if (res.ok) {
+      dirty = false;
+      location.href = '/admin';
+    } else toast(await res.text(), 'err');
+  });
+
+  addEventListener('beforeunload', (e) => {
+    if (dirty) e.preventDefault();
+  });
+
+  // Восстановление из браузера
+  const local = localStorage.getItem(draftKey());
+  if (local) {
+    const d = JSON.parse(local);
+    if (d.body !== body.value || d.title !== field('title').value) {
+      $('restore').hidden = false;
+      $('restore-yes').onclick = () => {
+        for (const k of ['title', 'label', 'slug', 'order', 'date', 'publishAt', 'description'])
+          if (d[k] != null) field(k).value = d[k];
+        field('draft').checked = d.draft;
+        body.value = d.body;
+        $('restore').hidden = true;
+        onChange();
+      };
+      $('restore-no').onclick = () => {
+        localStorage.removeItem(draftKey());
+        $('restore').hidden = true;
+      };
+    } else localStorage.removeItem(draftKey());
+  }
+
+  // Форматирование
+  function wrap(before: string, after = before, placeholder = 'текст') {
+    const { selectionStart: s, selectionEnd: e, value } = body;
+    const sel = value.slice(s, e) || placeholder;
+    body.setRangeText(before + sel + after, s, e, 'end');
+    body.setSelectionRange(s + before.length, s + before.length + sel.length);
+    body.focus();
+    onChange();
+  }
+  function insertBlock(text: string) {
+    const { selectionStart: s, value } = body;
+    const needNl = s > 0 && value[s - 1] !== '\n' ? '\n\n' : '';
+    body.setRangeText(needNl + text + '\n', s, body.selectionEnd, 'end');
+    body.focus();
+    onChange();
+  }
+  function prefixLines(prefix: string) {
+    const { selectionStart: s, selectionEnd: e, value } = body;
+    const ls = value.lastIndexOf('\n', s - 1) + 1;
+    const block = value.slice(ls, e);
+    body.setRangeText(block.split('\n').map((l) => prefix + l.replace(/^(#{1,6} |> |- )/, '')).join('\n'), ls, e, 'end');
+    body.focus();
+    onChange();
+  }
+  const cmds: Record<string, () => void> = {
+    bold: () => wrap('**'),
+    italic: () => wrap('*'),
+    strike: () => wrap('~~'),
+    term: () => wrap('***', '***', 'термин'),
+    h2: () => prefixLines('## '),
+    h3: () => prefixLines('### '),
+    ul: () => prefixLines('- '),
+    quote: () => prefixLines('> '),
+    link: () => wrap('[', '](https://)', 'текст ссылки'),
+    code: () => wrap('```python\n', '\n```', 'print("hello")'),
+    math: () => wrap('$', '$', 'x^2'),
+    mathblock: () => wrap('$$\n', '\n$$', 'f(x) = x + 1'),
+    table: () => insertBlock('| Признак | Значение |\n| ------- | -------- |\n| a       | 1        |\n'),
+    image: () => $('image-input').click(),
+  };
+  $('toolbar').addEventListener('click', (e) => {
+    const b = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-cmd]');
+    if (b) cmds[b.dataset.cmd!]();
+  });
+
+  const wMenu = $('widget-menu');
+  $('widget-btn').addEventListener('click', (e) => {
+    e.stopPropagation();
+    wMenu.hidden = !wMenu.hidden;
+  });
+  wMenu.addEventListener('click', (e) => {
+    const item = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-snippet]');
+    if (!item) return;
+    wMenu.hidden = true;
+    insertBlock(item.dataset.snippet!);
+  });
+  document.addEventListener('click', (e) => {
+    if (!wMenu.hidden && !(e.target as HTMLElement).closest('#wdrop')) wMenu.hidden = true;
+  });
+
+  addEventListener('keydown', (e) => {
+    if (!(e.ctrlKey || e.metaKey)) return;
+    const k = e.key.toLowerCase();
+    if (k === 's' || k === 'ы') {
+      e.preventDefault();
+      save();
+    } else if (document.activeElement === body && (k === 'b' || k === 'и')) {
+      e.preventDefault();
+      cmds.bold();
+    } else if (document.activeElement === body && (k === 'i' || k === 'ш')) {
+      e.preventDefault();
+      cmds.italic();
+    }
+  });
+
+  body.addEventListener('keydown', (e) => {
+    if (e.key === 'Tab' && !e.shiftKey) {
+      e.preventDefault();
+      body.setRangeText('    ', body.selectionStart, body.selectionEnd, 'end');
+      onChange();
+    }
+  });
+
+  // Картинки и видео
+  const pad = (n: number) => String(n).padStart(2, '0');
+  function obsidianName(file: File) {
+    if (file.name && !/^image\.(png|jpe?g|gif|webp)$/i.test(file.name)) return file;
+    const d = new Date();
+    const ext = (file.type.split('/')[1] || 'png').replace('jpeg', 'jpg');
+    const name = `Pasted image ${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}.${ext}`;
+    return new File([file], name, { type: file.type });
+  }
+  async function uploadImages(files: File[]) {
+    if (!files.length) return;
+    const fd = new FormData();
+    files.forEach((f) => fd.append('file', obsidianName(f)));
+    toast(files.some((f) => f.type.startsWith('video/')) ? 'Загружаю видео…' : 'Загружаю картинки…');
+    const res = await fetch('/admin/api/media', { method: 'POST', body: fd });
+    if (!res.ok) return toast(await res.text(), 'err');
+    const { names } = await res.json();
+    const isVideo = (n: string) => /\.(mp4|webm)$/i.test(n);
+    insertBlock(names.map((n: string) => `![[${n}]]\n*подпись к ${isVideo(n) ? 'анимации' : 'картинке'}*`).join('\n\n'));
+    toast('Добавлено ✓');
+  }
+  body.addEventListener('paste', (e) => {
+    const files = [...(e.clipboardData?.files ?? [])].filter((f) => /^(image|video)\//.test(f.type));
+    if (files.length) {
+      e.preventDefault();
+      uploadImages(files);
+    }
+  });
+  body.addEventListener('dragover', (e) => {
+    if (e.dataTransfer?.types.includes('Files')) {
+      e.preventDefault();
+      body.classList.add('drag');
+    }
+  });
+  body.addEventListener('dragleave', () => body.classList.remove('drag'));
+  body.addEventListener('drop', async (e) => {
+    const files = [...(e.dataTransfer?.files ?? [])];
+    if (!files.length) return;
+    e.preventDefault();
+    body.classList.remove('drag');
+    const md = files.find((f) => f.name.toLowerCase().endsWith('.md'));
+    if (md) {
+      let text = (await md.text()).replace(/\r\n/g, '\n');
+      const h1 = text.match(/^# (.+)\n/);
+      if (h1) {
+        if (!field('title').value) field('title').value = h1[1].trim();
+        text = text.slice(h1[0].length).replace(/^\n+/, '');
+      }
+      if (!body.value.trim() || confirm(`Заменить текст урока содержимым «${md.name}»?`)) {
+        body.value = text;
+        onChange();
+      }
+    }
+    uploadImages(files.filter((f) => /^(image|video)\//.test(f.type)));
+  });
+  $<HTMLInputElement>('image-input').addEventListener('change', (e) => {
+    const input = e.target as HTMLInputElement;
+    uploadImages([...(input.files ?? [])]);
+    input.value = '';
+  });
+
+  // Вкладки на узких экранах
+  const tabBtns = document.querySelectorAll<HTMLButtonElement>('[data-tab]');
+  tabBtns.forEach((b) =>
+    b.addEventListener('click', () => {
+      $('editor').dataset.tab = b.dataset.tab!;
+      tabBtns.forEach((t) => {
+        const on = t === b;
+        t.classList.toggle('is-active', on);
+        t.setAttribute('aria-pressed', String(on));
+      });
+    }),
+  );
+</script>

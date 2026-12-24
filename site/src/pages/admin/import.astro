@@ -1,0 +1,188 @@
+---
+import Admin from '../../layouts/Admin.astro';
+import PixelIcon from '../../components/PixelIcon.astro';
+import { getCourses } from '../../lib/content';
+
+const courses = await getCourses({ drafts: true });
+const pre = Astro.url.searchParams.get('course');
+---
+
+<Admin title="Импорт" active="import">
+  <div class="adm-narrow">
+    <a class="adm-back" href="/admin">← Уроки и курсы</a>
+
+    <div class="adm-head">
+      <div class="adm-head-copy">
+        <span class="adm-kicker mono">Obsidian → Markdown</span>
+        <h1>Импорт материалов</h1>
+        <p class="adm-head-sub">Загружай файлы .md вместе с картинками и видео из папки вложений за один раз.</p>
+      </div>
+    </div>
+
+    <section class="adm-card">
+      <div class="adm-card-head">
+        <h2 class="adm-card-title">Загрузка файлов</h2>
+        <span class="adm-badge mono">import.exe</span>
+      </div>
+
+      <form id="form" class="adm-card-body adm-form-grid">
+        <label class="adm-field">
+          <span>Целевой курс</span>
+          <select class="adm-select" name="course" required>
+            {courses.map((c) => <option value={c.slug} selected={c.slug === pre}>{c.title}</option>)}
+          </select>
+          <small>Если файл уже загружался раньше (то же имя .md), обновится существующий урок, в каком бы курсе он ни был.</small>
+        </label>
+
+        <label class="adm-drop" id="drop">
+          <span class="adm-drop-title">
+            <PixelIcon name="upload" size={22} />
+            <span>Перетащи сюда .md и вложения</span>
+          </span>
+          <span class="muted small">
+            или нажми, чтобы выбрать с диска. Поддерживаются .md, PNG/JPG/GIF/WebP и MP4/WebM.
+          </span>
+          <input
+            type="file"
+            id="files"
+            multiple
+            accept=".md,image/png,image/jpeg,image/gif,image/webp,video/mp4,video/webm"
+            hidden
+          />
+        </label>
+
+        <ul class="adm-file-list" id="list"></ul>
+
+        <label class="adm-check">
+          <input type="checkbox" name="publish" />
+          <span>Сразу опубликовать новые уроки (иначе останутся черновиками)</span>
+        </label>
+
+        <div class="adm-form-actions">
+          <button class="btn small primary" id="go" type="submit" disabled>Загрузить</button>
+        </div>
+      </form>
+    </section>
+
+    <div id="result" class="result"></div>
+  </div>
+</Admin>
+
+<style>
+  .result {
+    margin-top: 1.5rem;
+  }
+
+  .result :global(.res-rows) {
+    display: grid;
+    gap: 0.65rem;
+  }
+
+  .result :global(.res-row) {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.45rem 0.65rem;
+    padding: 0.6rem 0.75rem;
+    background: var(--panel-2);
+    border: var(--border-subtle);
+  }
+</style>
+
+<script>
+  const form = document.getElementById('form') as HTMLFormElement;
+  const input = document.getElementById('files') as HTMLInputElement;
+  const drop = document.getElementById('drop')!;
+  const list = document.getElementById('list')!;
+  const go = document.getElementById('go') as HTMLButtonElement;
+  const result = document.getElementById('result')!;
+  const toast = (m: string, k?: string) => (window as any).toast(m, k);
+  let files: File[] = [];
+
+  const esc = (s: string) =>
+    s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
+
+  function render() {
+    list.innerHTML = files
+      .map(
+        (f, i) =>
+          `<li class="adm-file-row">
+            <span class="adm-badge ${f.name.toLowerCase().endsWith('.md') ? 'is-sched' : ''}">${f.name.toLowerCase().endsWith('.md') ? 'урок' : 'медиа'}</span>
+            <span class="adm-file-name">${esc(f.name)}</span>
+            <span class="muted small mono">${Math.max(1, Math.round(f.size / 1024))} КБ</span>
+            <button type="button" class="adm-icon-btn" data-rm="${i}" aria-label="Убрать файл" title="Убрать">×</button>
+          </li>`,
+      )
+      .join('');
+    go.disabled = !files.length;
+  }
+
+  function add(newFiles: FileList | File[]) {
+    for (const f of newFiles) if (!files.some((x) => x.name === f.name)) files.push(f);
+    render();
+  }
+
+  list.addEventListener('click', (e) => {
+    const b = (e.target as HTMLElement).closest<HTMLElement>('[data-rm]');
+    if (b) {
+      files.splice(Number(b.dataset.rm), 1);
+      render();
+    }
+  });
+  input.addEventListener('change', () => {
+    add(input.files ?? []);
+    input.value = '';
+  });
+  drop.addEventListener('dragover', (e) => {
+    e.preventDefault();
+    drop.classList.add('over');
+  });
+  drop.addEventListener('dragleave', () => drop.classList.remove('over'));
+  drop.addEventListener('drop', (e) => {
+    e.preventDefault();
+    drop.classList.remove('over');
+    add(e.dataTransfer?.files ?? []);
+  });
+
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const fd = new FormData();
+    fd.append('course', (form.elements.namedItem('course') as HTMLSelectElement).value);
+    fd.append('publish', (form.elements.namedItem('publish') as HTMLInputElement).checked ? '1' : '0');
+    files.forEach((f) => fd.append('file', f));
+    go.disabled = true;
+    go.textContent = 'Загружаю…';
+    const res = await fetch('/admin/api/import', { method: 'POST', body: fd });
+    go.textContent = 'Загрузить';
+    if (!res.ok) {
+      go.disabled = false;
+      return toast(await res.text(), 'err');
+    }
+    const r = await res.json();
+    files = [];
+    render();
+    result.innerHTML = `
+      <section class="adm-card">
+        <div class="adm-card-head">
+          <h2 class="adm-card-title">Результат импорта</h2>
+          <span class="adm-badge is-ok">готово</span>
+        </div>
+        <div class="adm-card-body res-rows">
+          ${r.lessons
+            .map(
+              (l: any) => `<div class="res-row">
+                <span class="adm-badge ${l.updated ? '' : 'is-sched'}">${l.updated ? 'обновлён' : 'новый'}</span>
+                <b>${esc(l.title)}</b>
+                <a class="btn xs" href="/admin/edit?course=${l.course}&lesson=${l.slug}">Редактировать</a>
+                <a class="btn xs ghost" href="/courses/${l.course}/${l.slug}" target="_blank" rel="noopener">На сайте</a>
+                ${l.missing.length ? `<div class="adm-alert is-err" style="flex-basis:100%">Не хватает вложений: ${l.missing.map(esc).join(', ')}. Перетащи их сюда же.</div>` : ''}
+              </div>`,
+            )
+            .join('')}
+          ${r.images.length ? `<p class="muted small" style="margin:0">Загружено вложений: ${r.images.length}</p>` : ''}
+          ${r.errors.map((err: string) => `<div class="adm-alert is-err">${esc(err)}</div>`).join('')}
+        </div>
+      </section>`;
+    toast('Загружено ✓');
+  });
+</script>

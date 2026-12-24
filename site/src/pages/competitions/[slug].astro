@@ -1,0 +1,1435 @@
+---
+import 'katex/dist/katex.min.css';
+import Base from '../../layouts/Base.astro';
+import Window from '../../components/Window.astro';
+import PixelIcon from '../../components/PixelIcon.astro';
+import KaggleLinkDialog from '../../components/KaggleLinkDialog.astro';
+import {
+  buildHistogramSvg,
+  buildProgressChartSvg,
+  formatMetricScore,
+  getCompetitionBySlug,
+  getCompetitionLeaderboard,
+  hasCompetitionBreakdown,
+  renderCompetitionFormula,
+} from '../../lib/competitions';
+import { getKaggleVerifyCode } from '../../lib/user-auth';
+
+const slug = String(Astro.params.slug ?? '').trim();
+const comp = getCompetitionBySlug(slug);
+
+if (!comp) {
+  Astro.response.status = 404;
+  return Astro.rewrite('/404');
+}
+
+Astro.response.headers.set('Cache-Control', 'no-store');
+
+const user = Astro.locals.user;
+const verifyCode = user ? getKaggleVerifyCode(user.id) : '';
+const { updatedAt, rows, analytics } = getCompetitionLeaderboard(comp, user?.id);
+const formulaHtml = renderCompetitionFormula(comp.metric.formulaLatex);
+const progressSvg = buildProgressChartSvg(
+  comp.slug,
+  analytics.history,
+  comp.baseline.score,
+  comp.metric.direction,
+  comp.metric.decimals,
+);
+const histSvg = buildHistogramSvg(analytics.histogram, comp.metric.decimals);
+
+const totalForPct = Math.max(1, analytics.totalUnique);
+const kglOnlyPct = Math.round((analytics.kaggleOnlyCount / totalForPct) * 100);
+const bothPct = Math.round((analytics.bothPlatformsCount / totalForPct) * 100);
+const smlOnlyPct = Math.max(0, 100 - kglOnlyPct - bothPct);
+const hasFullBreakdown = hasCompetitionBreakdown(comp.slug);
+
+const fmtDate = (iso: string) => {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso.slice(0, 16);
+  return d.toLocaleString('ru-RU', {
+    day: '2-digit',
+    month: 'short',
+    hour: '2-digit',
+    minute: '2-digit',
+    timeZone: 'Europe/Moscow',
+  });
+};
+
+const statusLabel =
+  comp.effectiveStatus === 'finished'
+    ? 'Завершено'
+    : comp.effectiveStatus === 'upcoming'
+      ? 'Скоро старт'
+      : 'Идёт сейчас';
+---
+
+<Base
+  title={`${comp.shortTitle} — Соревнования`}
+  description={comp.tagline}
+  section="competitions"
+>
+  <div class="wrap page-shell comp-det-wrap">
+    <section class="surface comp-det-hero">
+      <div class="det-top-row">
+        <a href="/competitions" class="btn btn-xs">← Все соревнования</a>
+        <p class="det-meta-line mono">
+          <span class:list={[{ 'status-live-txt': comp.effectiveStatus === 'active' }]}>
+            {statusLabel}
+          </span>
+          <span class="muted">
+            {' '}· {comp.taskType} · {comp.metric.name} {comp.metric.direction === 'max' ? '↑' : '↓'} · {comp.difficultyLabel}
+          </span>
+        </p>
+      </div>
+
+      <h1 class="det-title">{comp.title}</h1>
+      <p class="det-desc muted">{comp.description}</p>
+
+      <div class="inset comp-prog-box">
+        <div class="comp-prog-head mono">
+          <span>{comp.effectiveStatus === 'finished' ? 'Этап завершён' : 'Таймер этапа'}</span>
+          <span data-live-timer data-start={comp.startsAt} data-end={comp.endsAt}>
+            {comp.remainingText}
+          </span>
+        </div>
+        <div class="progress-track" aria-hidden="true">
+          <div
+            class="progress-fill"
+            data-live-bar
+            data-start={comp.startsAt}
+            data-end={comp.endsAt}
+            style={`width:${comp.progressPct}%`}
+          ></div>
+        </div>
+        <div class="comp-prog-foot mono muted">
+          <span>Старт: {fmtDate(comp.startsAt)}</span>
+          <span data-live-pct data-start={comp.startsAt} data-end={comp.endsAt}>
+            {comp.progressPct}%
+          </span>
+          <span>Дедлайн: {fmtDate(comp.endsAt)}</span>
+        </div>
+      </div>
+
+      <div class="launch-bar">
+        <div class="launch-btns">
+          {comp.effectiveStatus === 'finished' && hasFullBreakdown && (
+            <a href={`/competitions/breakdowns/${comp.slug}`} class="btn primary btn-sm launch-btn">
+              Читать разбор
+            </a>
+          )}
+          {comp.platforms.sml && (
+            <a
+              href={comp.platforms.sml.url}
+              target="_blank"
+              rel="noopener noreferrer"
+              class:list={['btn', 'btn-sm', 'launch-btn', { primary: comp.effectiveStatus !== 'finished' || !hasFullBreakdown }]}
+            >
+              <PixelIcon name="sml" size={16} />
+              <span>Решать на StackMoreLayers ↗</span>
+            </a>
+          )}
+          {comp.platforms.kaggle && (
+            <a
+              href={comp.platforms.kaggle.url}
+              target="_blank"
+              rel="noopener noreferrer"
+              class="btn btn-sm launch-btn"
+              id="open-kaggle-comp-btn"
+              data-kaggle-launch
+              data-kaggle-url={comp.platforms.kaggle.url}
+            >
+              <PixelIcon name="kaggle" size={14} />
+              <span>Решать на Kaggle ↗</span>
+            </a>
+          )}
+        </div>
+
+        <div class="launch-status mono">
+          {user ? (
+            <>
+              <span class:list={['plat-status-txt', { 'is-linked': Boolean(user.sml) }]}>
+                SML: {user.sml?.username ? `@${user.sml.username}` : 'не привязан'}
+              </span>
+              <span class="muted" aria-hidden="true">·</span>
+              <span
+                class:list={['plat-status-txt', { 'is-linked': Boolean(user.kaggle) }]}
+                data-kaggle-status-chip
+              >
+                Kaggle: {user.kaggle?.username ? `@${user.kaggle.username}` : 'не привязан'}
+              </span>
+            </>
+          ) : (
+            <a href="/cabinet" class="muted launch-auth-link">
+              Войдите в кабинет, чтобы связать Kaggle и SML →
+            </a>
+          )}
+        </div>
+      </div>
+
+      <div class="det-kpis">
+        <div class="inset det-kpi is-accent">
+          <span class="det-kv mono">
+            {formatMetricScore(analytics.topScore, comp.metric.decimals)}
+          </span>
+          <span class="det-kl">Топ-1 ({comp.metric.name})</span>
+        </div>
+        <div class="inset det-kpi is-blue">
+          <span class="det-kv mono">
+            {formatMetricScore(comp.baseline.score, comp.metric.decimals)}
+          </span>
+          <span class="det-kl">Бейзлайн · {analytics.beatsBaselineCount} выше</span>
+        </div>
+        <div class="inset det-kpi">
+          <span class="det-kv mono">{analytics.totalUnique}</span>
+          <span class="det-kl">Участников</span>
+        </div>
+        <div class="inset det-kpi">
+          <span class="det-kv mono">{analytics.totalSubmissions}</span>
+          <span class="det-kl">Посылок · на обеих: {analytics.bothPlatformsCount}</span>
+        </div>
+      </div>
+    </section>
+
+    <nav class="det-tabs" role="tablist" aria-label="Разделы соревнования">
+      <button
+        type="button"
+        role="tab"
+        id="comp-tab-leaderboard"
+        aria-controls="comp-panel-leaderboard"
+        aria-selected="true"
+        class="det-tab"
+        data-comp-tab="leaderboard"
+      >
+        <PixelIcon name="trophy" size={14} />
+        <span>Лидерборд ({analytics.totalUnique})</span>
+      </button>
+      <button
+        type="button"
+        role="tab"
+        id="comp-tab-overview"
+        aria-controls="comp-panel-overview"
+        aria-selected="false"
+        class="det-tab"
+        data-comp-tab="overview"
+      >
+        <PixelIcon name="table" size={14} />
+        <span>Обзор и данные</span>
+      </button>
+      <button
+        type="button"
+        role="tab"
+        id="comp-tab-analytics"
+        aria-controls="comp-panel-analytics"
+        aria-selected="false"
+        class="det-tab"
+        data-comp-tab="analytics"
+      >
+        <PixelIcon name="chart" size={14} />
+        <span>Аналитика</span>
+      </button>
+      <button
+        type="button"
+        role="tab"
+        id="comp-tab-breakdown"
+        aria-controls="comp-panel-breakdown"
+        aria-selected="false"
+        class="det-tab"
+        data-comp-tab="breakdown"
+      >
+        <PixelIcon name="code" size={14} />
+        <span>Разбор и бейзлайн</span>
+      </button>
+    </nav>
+
+    <!-- Вкладка 1: Единый лидерборд -->
+    <section
+      id="comp-panel-leaderboard"
+      role="tabpanel"
+      aria-labelledby="comp-tab-leaderboard"
+      class="det-panel"
+      data-comp-panel="leaderboard"
+    >
+      <Window title="leaderboard.exe" class="lb-win">
+        <div class="lb-toolbar">
+          <div class="lb-search-wrap">
+            <input
+              id="comp-lb-search"
+              type="search"
+              class="lb-input field-input"
+              placeholder="Поиск участника по нику…"
+              aria-label="Поиск участника по нику"
+            />
+          </div>
+
+          <div class="lb-filter-group" role="group" aria-label="Фильтр по площадке">
+            <button type="button" class="btn btn-xs is-selected" data-plat-filter="all">
+              Все ({analytics.totalUnique})
+            </button>
+            <button type="button" class="btn btn-xs" data-plat-filter="kaggle">
+              Kaggle ({analytics.kaggleOnlyCount + analytics.bothPlatformsCount})
+            </button>
+            <button type="button" class="btn btn-xs" data-plat-filter="sml">
+              SML ({analytics.smlOnlyCount + analytics.bothPlatformsCount})
+            </button>
+          </div>
+
+          <label class="lb-check">
+            <input type="checkbox" id="comp-lb-show-base" checked />
+            <span>Бейзлайн</span>
+          </label>
+        </div>
+
+        <div class="lb-meta-row mono muted">
+          <span id="comp-lb-count">Показано: {rows.length} строк</span>
+          <span>Обновлено: {fmtDate(updatedAt)} МСК</span>
+        </div>
+
+        <div class="table-scroll">
+          <table class="lb-table" id="comp-lb-table">
+            <thead>
+              <tr>
+                <th class="col-rank">#</th>
+                <th class="col-name">Участник</th>
+                <th class="col-plats">Площадки</th>
+                <th class="col-score">{comp.metric.name}</th>
+                <th class="col-subs">Посылки</th>
+                <th class="col-date">Обновлено</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((r) => {
+                const isTop3 = r.rank !== null && r.rank <= 3;
+                const searchStr = [r.displayName, r.siteUsername, r.kaggleUsername, r.smlUsername]
+                  .filter(Boolean)
+                  .join(' ')
+                  .toLowerCase();
+                return (
+                  <tr
+                    class:list={[
+                      'lb-row',
+                      {
+                        'is-baseline': r.isBaseline,
+                        'is-me': r.isCurrentUser,
+                        'is-top3': isTop3,
+                      },
+                    ]}
+                    data-lb-row
+                    data-search={searchStr}
+                    data-sources={r.sources.join(',')}
+                    data-baseline={r.isBaseline ? '1' : '0'}
+                  >
+                    <td class="col-rank mono">
+                      {r.isBaseline ? (
+                        <span class="rk-pill rk-base">BASE</span>
+                      ) : (
+                        <span class:list={['rk-pill', { [`rk-${r.rank}`]: isTop3 }]}>{r.rank}</span>
+                      )}
+                    </td>
+                    <td class="col-name">
+                      <div class="p-wrap">
+                        {r.sitePublic && r.siteUsername ? (
+                          <a href={`/u/${r.siteUsername}`} class="p-name p-link">
+                            {r.displayName}
+                          </a>
+                        ) : (
+                          <span class="p-name">{r.displayName}</span>
+                        )}
+                        {r.isCurrentUser && <span class="chip hot p-me-chip">Вы</span>}
+                        {(r.kaggleUsername || r.smlUsername) && !r.isBaseline && (
+                          <span class="p-handles mono muted">
+                            {r.kaggleUsername ? `kgl:${r.kaggleUsername}` : ''}
+                            {r.kaggleUsername && r.smlUsername ? ' · ' : ''}
+                            {r.smlUsername ? `sml:${r.smlUsername}` : ''}
+                          </span>
+                        )}
+                      </div>
+                    </td>
+                    <td class="col-plats">
+                      <div class="plat-tags mono">
+                        {r.sources.includes('kaggle') && (
+                          <span
+                            class:list={['plat-tag', 'is-kgl', { 'is-best': r.bestPlatform === 'kaggle' }]}
+                            title={
+                              r.kaggleScore !== undefined
+                                ? `Kaggle: ${formatMetricScore(r.kaggleScore, comp.metric.decimals)}`
+                                : 'Kaggle'
+                            }
+                          >
+                            <PixelIcon name="kaggle" size={11} />
+                            <span>
+                              Kaggle
+                              {r.sources.length > 1 && r.kaggleScore !== undefined
+                                ? ` ${formatMetricScore(r.kaggleScore, comp.metric.decimals)}`
+                                : ''}
+                            </span>
+                          </span>
+                        )}
+                        {r.sources.includes('sml') && (
+                          <span
+                            class:list={['plat-tag', 'is-sml', { 'is-best': r.bestPlatform === 'sml' }]}
+                            title={
+                              r.smlScore !== undefined
+                                ? `StackMoreLayers: ${formatMetricScore(r.smlScore, comp.metric.decimals)}`
+                                : 'StackMoreLayers'
+                            }
+                          >
+                            <PixelIcon name="sml" size={12} />
+                            <span>
+                              SML
+                              {r.sources.length > 1 && r.smlScore !== undefined
+                                ? ` ${formatMetricScore(r.smlScore, comp.metric.decimals)}`
+                                : ''}
+                            </span>
+                          </span>
+                        )}
+                      </div>
+                    </td>
+                    <td class:list={['col-score', 'mono', { 'beats-base': r.beatsBaseline }]}>
+                      <strong>{formatMetricScore(r.bestScore, comp.metric.decimals)}</strong>
+                    </td>
+                    <td class="col-subs mono muted">{r.submissions}</td>
+                    <td class="col-date mono muted">{fmtDate(r.updatedAt)}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      </Window>
+    </section>
+
+    <!-- Вкладка 2: Обзор и данные -->
+    <section
+      id="comp-panel-overview"
+      role="tabpanel"
+      aria-labelledby="comp-tab-overview"
+      class="det-panel"
+      data-comp-panel="overview"
+      hidden
+    >
+      <div class="ov-grid">
+        <article class="surface ov-win">
+          <h2 class="sec-card-title">Метрика и оценка</h2>
+          <div class="ov-block">
+            <div class="ov-meta-chips">
+              <span class="chip hot">{comp.metric.name}</span>
+              <span class="chip">
+                {comp.metric.direction === 'max' ? 'Чем больше, тем лучше' : 'Чем меньше, тем лучше'}
+              </span>
+            </div>
+            <p class="ov-text">{comp.metric.description}</p>
+            {formulaHtml && <div class="inset formula-box" set:html={formulaHtml} />}
+
+            <div class="split-bar-wrap">
+              <div class="split-bar-head mono">
+                <span>Public: {comp.metric.publicSplitPct}%</span>
+                <span>Private: {100 - comp.metric.publicSplitPct}%</span>
+              </div>
+              <div class="split-bar" aria-hidden="true">
+                <div class="split-pub" style={`width:${comp.metric.publicSplitPct}%`}></div>
+                <div class="split-priv" style={`width:${100 - comp.metric.publicSplitPct}%`}></div>
+              </div>
+            </div>
+          </div>
+        </article>
+
+        <article class="surface ov-win">
+          <h2 class="sec-card-title">Правила и награды</h2>
+          <div class="ov-block">
+            <h3 class="ov-sub">Награды и профиль</h3>
+            <ul class="ov-list">
+              {comp.rewards.map((item) => <li>{item}</li>)}
+            </ul>
+            <h3 class="ov-sub">Правила</h3>
+            <ul class="ov-list">
+              {comp.rules.map((item) => <li>{item}</li>)}
+            </ul>
+          </div>
+        </article>
+      </div>
+
+      <article class="surface ov-win">
+        <h2 class="sec-card-title">Датасет и признаки</h2>
+        <div class="ds-kpis">
+          <div class="inset ds-kpi">
+            <span class="mono muted">Train</span>
+            <strong>{comp.dataset.rowsTrain}</strong>
+          </div>
+          <div class="inset ds-kpi">
+            <span class="mono muted">Test</span>
+            <strong>{comp.dataset.rowsTest}</strong>
+          </div>
+          <div class="inset ds-kpi">
+            <span class="mono muted">Признаки</span>
+            <strong>{comp.dataset.featuresCount}</strong>
+          </div>
+          <div class="inset ds-kpi">
+            <span class="mono muted">Target</span>
+            <strong class="mono">{comp.dataset.targetName}</strong>
+          </div>
+        </div>
+
+        <div class="ds-files">
+          {comp.dataset.files.map((f) => (
+            <div class="inset ds-file-card">
+              <div class="ds-file-top">
+                <strong class="mono">{f.name}</strong>
+                <span class="mono muted ds-file-sz">{f.size}</span>
+              </div>
+              <p class="muted ds-file-note">{f.note}</p>
+            </div>
+          ))}
+        </div>
+
+        <div class="table-scroll ds-table-wrap">
+          <table class="lb-table">
+            <thead>
+              <tr>
+                <th>Признак</th>
+                <th>Тип</th>
+                <th>Описание</th>
+              </tr>
+            </thead>
+            <tbody>
+              {comp.dataset.features.map((ft) => (
+                <tr>
+                  <td class="mono"><strong>{ft.name}</strong></td>
+                  <td class="mono muted">{ft.type}</td>
+                  <td>{ft.desc}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </article>
+    </section>
+
+    <!-- Вкладка 3: Аналитика -->
+    <section
+      id="comp-panel-analytics"
+      role="tabpanel"
+      aria-labelledby="comp-tab-analytics"
+      class="det-panel"
+      data-comp-panel="analytics"
+      hidden
+    >
+      <article class="surface an-win">
+        <h2 class="sec-card-title">Площадки</h2>
+        <div class="plat-dist-wrap">
+          <div class="plat-dist-bar" aria-hidden="true">
+            {kglOnlyPct > 0 && <div class="pd-seg pd-kgl" style={`width:${kglOnlyPct}%`}></div>}
+            {bothPct > 0 && <div class="pd-seg pd-both" style={`width:${bothPct}%`}></div>}
+            {smlOnlyPct > 0 && <div class="pd-seg pd-sml" style={`width:${smlOnlyPct}%`}></div>}
+          </div>
+          <div class="plat-dist-legend mono">
+            <span><i class="pd-dot pd-kgl"></i> Только Kaggle: {analytics.kaggleOnlyCount} ({kglOnlyPct}%)</span>
+            <span><i class="pd-dot pd-both"></i> Обе площадки: {analytics.bothPlatformsCount} ({bothPct}%)</span>
+            <span><i class="pd-dot pd-sml"></i> Только SML: {analytics.smlOnlyCount} ({smlOnlyPct}%)</span>
+          </div>
+        </div>
+      </article>
+
+      <div class="an-grid">
+        <article class="surface an-win">
+          <h2 class="sec-card-title">Динамика лидера</h2>
+          {progressSvg ? (
+            <div class="inset svg-chart-wrap" set:html={progressSvg} />
+          ) : (
+            <p class="muted" style="margin:0">Пока мало точек для графика динамики.</p>
+          )}
+        </article>
+
+        <article class="surface an-win">
+          <h2 class="sec-card-title">Распределение скоров</h2>
+          {histSvg ? (
+            <>
+              <div class="inset svg-chart-wrap" set:html={histSvg} />
+              <p class="an-hint mono muted">
+                Синим цветом выделен интервал с авторским бейзлайном ({formatMetricScore(comp.baseline.score, comp.metric.decimals)}).
+              </p>
+            </>
+          ) : (
+            <p class="muted" style="margin:0">Пока нет посылок для построения распределения.</p>
+          )}
+        </article>
+      </div>
+    </section>
+
+    <!-- Вкладка 4: Разбор и бейзлайн -->
+    <section
+      id="comp-panel-breakdown"
+      role="tabpanel"
+      aria-labelledby="comp-tab-breakdown"
+      class="det-panel"
+      data-comp-panel="breakdown"
+      hidden
+    >
+      <article class="surface bd-win">
+        <h2 class="sec-card-title">Стартовый бейзлайн</h2>
+        <div class="bd-head">
+          <div>
+            <div class="ov-meta-chips">
+              <span class="chip hot mono">Скор: {formatMetricScore(comp.baseline.score, comp.metric.decimals)}</span>
+            </div>
+            <h3 class="bd-title">{comp.baseline.title}</h3>
+            <p class="muted bd-sum">{comp.baseline.summary}</p>
+          </div>
+          <button type="button" class="btn btn-xs" id="copy-baseline-btn">
+            Скопировать код
+          </button>
+        </div>
+
+        <pre class="bd-code"><code id="baseline-code-block">{comp.baseline.code}</code></pre>
+      </article>
+
+      <article class="surface bd-win">
+        <div class="bd-head">
+          <h2 class="sec-card-title">Разбор</h2>
+          {hasFullBreakdown && (
+            <a href={`/competitions/breakdowns/${comp.slug}`} class="btn primary btn-sm">
+              Открыть разбор →
+            </a>
+          )}
+        </div>
+        {comp.breakdown ? (
+          <div class="ov-block">
+            <p class="ov-text">{comp.breakdown.summary}</p>
+            <h3 class="ov-sub">Ключевые приёмы</h3>
+            <ul class="ov-list">
+              {comp.breakdown.keyTricks.map((t) => <li>{t}</li>)}
+            </ul>
+            {comp.breakdown.winnerNotes && (
+              <div class="inset bd-callout">
+                <strong class="mono">Главный вывод:</strong>
+                <p style="margin:0.25rem 0 0">{comp.breakdown.winnerNotes}</p>
+              </div>
+            )}
+          </div>
+        ) : (
+          <p class="muted" style="margin:0">
+            Разбор задачи и ключевых подходов появится после финиша ({fmtDate(comp.endsAt)} МСК).
+          </p>
+        )}
+      </article>
+    </section>
+  </div>
+
+  <KaggleLinkDialog user={user} verifyCode={verifyCode} />
+</Base>
+
+<script>
+  (() => {
+    const TAB_NAMES = new Set(['leaderboard', 'overview', 'analytics', 'breakdown']);
+    const tabBtns = [...document.querySelectorAll<HTMLButtonElement>('[data-comp-tab]')];
+    const tabPanels = [...document.querySelectorAll<HTMLElement>('[data-comp-panel]')];
+
+    const activateTab = (name: string, pushHash = true) => {
+      if (!TAB_NAMES.has(name)) return;
+      for (const b of tabBtns) {
+        const active = b.dataset.compTab === name;
+        b.setAttribute('aria-selected', String(active));
+      }
+      for (const p of tabPanels) {
+        p.hidden = p.dataset.compPanel !== name;
+      }
+      if (pushHash) {
+        try {
+          history.replaceState(null, '', `#${name}`);
+        } catch {}
+      }
+    };
+
+    for (const b of tabBtns) {
+      b.addEventListener('click', () => {
+        if (b.dataset.compTab) activateTab(b.dataset.compTab, true);
+      });
+    }
+
+    const hashName = location.hash.replace(/^#/, '');
+    if (TAB_NAMES.has(hashName)) {
+      activateTab(hashName, false);
+    }
+
+    // Фильтры таблицы лидерборда
+    const searchInp = document.getElementById('comp-lb-search');
+    const platBtns = [...document.querySelectorAll<HTMLButtonElement>('[data-plat-filter]')];
+    const baseChk = document.getElementById('comp-lb-show-base');
+    const countEl = document.getElementById('comp-lb-count');
+    const rows = [...document.querySelectorAll<HTMLTableRowElement>('[data-lb-row]')];
+
+    let activePlat = 'all';
+
+    const applyLbFilters = () => {
+      const q = searchInp instanceof HTMLInputElement ? searchInp.value.trim().toLowerCase() : '';
+      const showBase = baseChk instanceof HTMLInputElement ? baseChk.checked : true;
+      let visible = 0;
+
+      for (const row of rows) {
+        const isBase = row.dataset.baseline === '1';
+        if (isBase && !showBase) {
+          row.hidden = true;
+          continue;
+        }
+        const sources = (row.dataset.sources || '').split(',');
+        const platOk = activePlat === 'all' || isBase || sources.includes(activePlat);
+        const searchOk = !q || (row.dataset.search || '').includes(q);
+        const show = platOk && searchOk;
+        row.hidden = !show;
+        if (show) visible += 1;
+      }
+      if (countEl) {
+        countEl.textContent = `Показано: ${visible} из ${rows.length}`;
+      }
+    };
+
+    searchInp?.addEventListener('input', applyLbFilters);
+    baseChk?.addEventListener('change', applyLbFilters);
+    for (const btn of platBtns) {
+      btn.addEventListener('click', () => {
+        activePlat = btn.dataset.platFilter || 'all';
+        for (const other of platBtns) {
+          other.classList.toggle('is-selected', other === btn);
+        }
+        applyLbFilters();
+      });
+    }
+
+    // Копирование кода бейзлайна
+    const copyBtn = document.getElementById('copy-baseline-btn');
+    const codeBlock = document.getElementById('baseline-code-block');
+    copyBtn?.addEventListener('click', async () => {
+      if (!codeBlock) return;
+      try {
+        await navigator.clipboard.writeText(codeBlock.textContent || '');
+        copyBtn.textContent = 'Скопировано ✓';
+        setTimeout(() => {
+          copyBtn.textContent = 'Скопировать код';
+        }, 2000);
+      } catch {
+        copyBtn.textContent = 'Не удалось скопировать';
+      }
+    });
+
+    // Живой таймер
+    const updateCountdowns = () => {
+      const now = Date.now();
+      document.querySelectorAll<HTMLElement>('[data-live-timer]').forEach((el) => {
+        const s = Date.parse(el.dataset.start || '');
+        const e = Date.parse(el.dataset.end || '');
+        if (!Number.isFinite(s) || !Number.isFinite(e) || e <= s) return;
+        if (now < s) {
+          const h = Math.max(1, Math.ceil((s - now) / 3600_000));
+          const d = Math.floor(h / 24);
+          el.textContent = d > 0 ? `старт через ${d} дн. ${h % 24} ч.` : `старт через ${h} ч.`;
+        } else if (now >= e) {
+          el.textContent = 'завершено';
+        } else {
+          const h = Math.max(1, Math.floor((e - now) / 3600_000));
+          const d = Math.floor(h / 24);
+          el.textContent = d > 0 ? `осталось ${d} дн. ${h % 24} ч.` : `осталось ${h} ч.`;
+        }
+      });
+
+      document.querySelectorAll<HTMLElement>('[data-live-bar]').forEach((bar) => {
+        const s = Date.parse(bar.dataset.start || '');
+        const e = Date.parse(bar.dataset.end || '');
+        if (!Number.isFinite(s) || !Number.isFinite(e) || e <= s) return;
+        const pct = now <= s ? 0 : now >= e ? 100 : Math.max(1, Math.min(99, Math.round(((now - s) / (e - s)) * 100)));
+        bar.style.width = `${pct}%`;
+      });
+
+      document.querySelectorAll<HTMLElement>('[data-live-pct]').forEach((lbl) => {
+        const s = Date.parse(lbl.dataset.start || '');
+        const e = Date.parse(lbl.dataset.end || '');
+        if (!Number.isFinite(s) || !Number.isFinite(e) || e <= s) return;
+        const pct = now <= s ? 0 : now >= e ? 100 : Math.max(1, Math.min(99, Math.round(((now - s) / (e - s)) * 100)));
+        lbl.textContent = `${pct}%`;
+      });
+    };
+    updateCountdowns();
+  })();
+</script>
+
+<style>
+  .comp-det-wrap {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 1.15rem;
+    min-width: 0;
+  }
+
+  .comp-det-hero {
+    display: grid;
+    gap: 0.85rem;
+    min-width: 0;
+  }
+
+  .sec-card-title {
+    margin: 0 0 0.85rem;
+    font-family: var(--font-pixel);
+    font-size: 1.45rem;
+    font-weight: 700;
+    line-height: 1.1;
+  }
+
+  .det-top-row {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 0.5rem 0.75rem;
+  }
+
+  .det-meta-line {
+    margin: 0;
+    font-size: 0.78rem;
+    line-height: 1.4;
+  }
+
+  .status-live-txt {
+    color: var(--ok);
+    font-weight: 700;
+  }
+
+  .det-title {
+    margin: 0;
+    font-family: var(--font-pixel);
+    font-size: clamp(1.85rem, 4.2vw, 2.7rem);
+    font-weight: 700;
+    line-height: 1.08;
+    overflow-wrap: anywhere;
+  }
+
+  .det-desc {
+    margin: 0;
+    max-width: 78ch;
+    font-size: 0.98rem;
+    line-height: 1.55;
+  }
+
+  .comp-prog-box {
+    display: grid;
+    gap: 0.35rem;
+  }
+
+  .comp-prog-head,
+  .comp-prog-foot {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 0.35rem 0.75rem;
+    font-size: 0.75rem;
+  }
+
+  .progress-track {
+    height: 10px;
+    border: 1.5px solid var(--line);
+    background: var(--panel);
+    overflow: hidden;
+  }
+
+  .progress-fill {
+    height: 100%;
+    background: var(--accent-bg);
+  }
+
+  .launch-bar {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 0.75rem 1rem;
+    padding-top: 0.25rem;
+  }
+
+  .launch-btns {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.55rem;
+  }
+
+  .launch-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45rem;
+  }
+
+  .launch-status {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.4rem;
+    font-size: 0.78rem;
+  }
+
+  .plat-status-txt {
+    color: var(--muted);
+  }
+
+  .plat-status-txt.is-linked {
+    color: var(--ok);
+    font-weight: 600;
+  }
+
+  .launch-auth-link {
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+
+  .det-kpis {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 0.75rem;
+  }
+
+  .det-kpi {
+    padding: 0.6rem 0.75rem;
+    display: grid;
+    gap: 0.12rem;
+    min-width: 0;
+  }
+
+  .det-kpi.is-accent {
+    border-left: 4px solid var(--accent);
+  }
+
+  .det-kpi.is-blue {
+    border-left: 4px solid var(--accent-2);
+  }
+
+  .det-kv {
+    font-size: 1.35rem;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    overflow-wrap: anywhere;
+  }
+
+  .det-kl {
+    font-size: 0.76rem;
+    color: var(--muted);
+  }
+
+  /* Вкладки */
+  .det-tabs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+  }
+
+  .det-tab {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45rem;
+    padding: 0.48rem 0.85rem;
+    border: 2px solid var(--line);
+    background: var(--panel);
+    color: var(--fg);
+    font-family: var(--font-pixel);
+    font-size: 1.15rem;
+    font-weight: 500;
+    box-shadow: var(--shadow-sm);
+    cursor: pointer;
+    min-height: 40px;
+  }
+
+  .det-tab:hover {
+    border-color: var(--accent);
+    transform: translate(-1px, -1px);
+    box-shadow: var(--shadow-hover);
+  }
+
+  .det-tab[aria-selected='true'] {
+    background: var(--accent-bg);
+    color: var(--on-accent);
+    border-color: var(--line);
+  }
+
+  .det-panel[hidden] {
+    display: none;
+  }
+
+  .det-panel {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 1.15rem;
+    min-width: 0;
+  }
+
+  /* Лидерборд */
+  .lb-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.65rem 0.85rem;
+    margin-bottom: 0.75rem;
+  }
+
+  .lb-search-wrap {
+    flex: 1 1 220px;
+    min-width: 0;
+  }
+
+  .lb-input {
+    width: 100%;
+    font: inherit;
+    font-size: 0.92rem;
+    padding: 0.42rem 0.65rem;
+    border: 2px solid var(--line);
+    background: var(--panel-2);
+    color: var(--fg);
+    border-radius: 0;
+  }
+
+  .lb-input:focus-visible {
+    outline: 2px dashed var(--accent);
+    outline-offset: 2px;
+    border-color: var(--accent-ink);
+    background: var(--panel);
+  }
+
+  .lb-filter-group {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.35rem;
+  }
+
+  .lb-filter-group .btn.is-selected {
+    background: var(--accent-bg);
+    color: var(--on-accent);
+  }
+
+  .lb-check {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    font-size: 0.88rem;
+    cursor: pointer;
+  }
+
+  .lb-check input {
+    width: 1rem;
+    height: 1rem;
+    accent-color: var(--accent-bg);
+  }
+
+  .lb-meta-row {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 0.4rem 1rem;
+    font-size: 0.76rem;
+    margin-bottom: 0.65rem;
+  }
+
+  .table-scroll {
+    overflow-x: auto;
+    border: 2px solid var(--line);
+    background: var(--panel);
+    max-width: 100%;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .lb-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.92rem;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .lb-table th,
+  .lb-table td {
+    padding: 0.48rem 0.65rem;
+    border-bottom: 1.5px dashed color-mix(in srgb, var(--line) 22%, transparent);
+    text-align: left;
+    vertical-align: middle;
+  }
+
+  .lb-table thead th {
+    background: var(--panel-2);
+    border-bottom: 2px solid var(--line);
+    font-family: var(--font-body);
+    font-size: 0.82rem;
+    font-weight: 700;
+    color: var(--muted);
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    white-space: nowrap;
+  }
+
+  .lb-table tbody tr:last-child td {
+    border-bottom: 0;
+  }
+
+  .lb-row:hover td {
+    background: color-mix(in srgb, var(--accent-soft) 35%, var(--panel));
+  }
+
+  .lb-row.is-me td {
+    background: color-mix(in srgb, var(--accent-soft) 52%, var(--panel));
+  }
+
+  .lb-row.is-baseline td {
+    background: color-mix(in srgb, var(--accent-2) 9%, var(--panel));
+  }
+
+  .col-rank {
+    width: 3.4rem;
+    text-align: center !important;
+  }
+
+  .rk-pill {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 26px;
+    height: 24px;
+    padding: 0 5px;
+    font-size: 0.78rem;
+    font-weight: 700;
+    border: 1.5px solid transparent;
+  }
+
+  .rk-pill.rk-1 {
+    background: var(--accent-3);
+    color: var(--on-accent-3);
+    border-color: var(--line);
+  }
+
+  .rk-pill.rk-2,
+  .rk-pill.rk-3 {
+    background: var(--panel-2);
+    border-color: var(--accent);
+    color: var(--accent-ink);
+  }
+
+  .rk-pill.rk-base {
+    background: var(--accent-2-bg);
+    color: var(--on-accent-2);
+    border-color: var(--line);
+    font-size: 0.75rem;
+  }
+
+  .p-wrap {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.35rem 0.5rem;
+  }
+
+  .p-name {
+    font-weight: 600;
+  }
+
+  .p-link {
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+
+  .p-link:hover {
+    color: var(--accent-ink);
+  }
+
+  .p-me-chip {
+    font-size: 0.75rem;
+  }
+
+  .p-handles {
+    font-size: 0.74rem;
+  }
+
+  .plat-tags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.3rem;
+  }
+
+  .plat-tag {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 0.1rem 0.42rem;
+    border: 1.5px solid var(--line);
+    background: var(--panel-2);
+    font-size: 0.72rem;
+    white-space: nowrap;
+  }
+
+  .plat-tag.is-best {
+    border-color: var(--accent);
+  }
+
+  .col-score.beats-base {
+    color: var(--ok);
+  }
+
+  /* Обзор, аналитика, разбор */
+  .ov-grid,
+  .an-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 1.15rem;
+    min-width: 0;
+  }
+
+  .ov-block {
+    display: grid;
+    gap: 0.75rem;
+    min-width: 0;
+  }
+
+  .ov-meta-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+  }
+
+  .ov-text {
+    margin: 0;
+    line-height: 1.55;
+  }
+
+  .ov-sub {
+    margin: 0.25rem 0 0;
+    font-family: var(--font-pixel);
+    font-size: 1.25rem;
+    font-weight: 700;
+  }
+
+  .ov-list {
+    margin: 0;
+    padding-left: 1.2rem;
+    display: grid;
+    gap: 0.35rem;
+  }
+
+  .formula-box {
+    overflow-x: auto;
+    max-width: 100%;
+  }
+
+  .formula-box :global(.katex-display) {
+    margin: 0;
+    overflow-x: auto;
+    overflow-y: hidden;
+  }
+
+  .split-bar-wrap {
+    display: grid;
+    gap: 0.35rem;
+  }
+
+  .split-bar-head {
+    display: flex;
+    justify-content: space-between;
+    font-size: 0.78rem;
+  }
+
+  .split-bar {
+    display: flex;
+    height: 12px;
+    border: 1.5px solid var(--line);
+    overflow: hidden;
+  }
+
+  .split-pub {
+    background: var(--accent-bg);
+  }
+
+  .split-priv {
+    background: var(--accent-2-bg);
+  }
+
+  .ds-kpis {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 0.65rem;
+    margin-bottom: 0.85rem;
+  }
+
+  .ds-kpi {
+    padding: 0.5rem 0.65rem;
+    display: grid;
+    gap: 0.1rem;
+    font-size: 0.86rem;
+    min-width: 0;
+  }
+
+  .ds-files {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+    gap: 0.65rem;
+    margin-bottom: 0.9rem;
+  }
+
+  .ds-file-card {
+    padding: 0.6rem 0.75rem;
+    display: grid;
+    gap: 0.25rem;
+  }
+
+  .ds-file-top {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 0.4rem;
+  }
+
+  .ds-file-sz {
+    font-size: 0.76rem;
+  }
+
+  .ds-file-note {
+    margin: 0;
+    font-size: 0.8rem;
+  }
+
+  .plat-dist-wrap {
+    display: grid;
+    gap: 0.6rem;
+  }
+
+  .plat-dist-bar {
+    display: flex;
+    height: 16px;
+    border: 2px solid var(--line);
+    overflow: hidden;
+  }
+
+  .pd-kgl {
+    background: var(--accent-2-bg);
+  }
+
+  .pd-both {
+    background: var(--ok);
+  }
+
+  .pd-sml {
+    background: var(--accent-bg);
+  }
+
+  .plat-dist-legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem 1.25rem;
+    font-size: 0.8rem;
+  }
+
+  .plat-dist-legend span {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+  }
+
+  .pd-dot {
+    display: inline-block;
+    width: 11px;
+    height: 11px;
+    border: 1.5px solid var(--line);
+  }
+
+  .svg-chart-wrap {
+    padding: 0.6rem;
+    overflow-x: auto;
+    min-width: 0;
+  }
+
+  .svg-chart-wrap :global(svg) {
+    display: block;
+    min-width: 380px;
+    width: 100%;
+    height: auto;
+  }
+
+  .an-hint {
+    margin: 0.5rem 0 0;
+    font-size: 0.76rem;
+  }
+
+  .bd-head {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 0.75rem 1rem;
+    margin-bottom: 0.85rem;
+  }
+
+  .bd-title {
+    margin: 0.4rem 0 0.25rem;
+    font-family: var(--font-pixel);
+    font-size: 1.35rem;
+    font-weight: 700;
+  }
+
+  .bd-sum {
+    margin: 0;
+    font-size: 0.92rem;
+    max-width: 70ch;
+  }
+
+  .bd-code {
+    margin: 0;
+    padding: 0.85rem;
+    border: 2px solid var(--line);
+    background: var(--panel-2);
+    font-family: var(--font-mono);
+    font-size: 0.82rem;
+    line-height: 1.48;
+    overflow-x: auto;
+    max-width: 100%;
+  }
+
+  .bd-callout {
+    border-left: 4px solid var(--accent-2);
+    font-size: 0.92rem;
+  }
+
+  @media (max-width: 680px) {
+    .lb-table th.col-rank,
+    .lb-table td.col-rank {
+      position: sticky;
+      left: 0;
+      z-index: 2;
+      background: var(--panel);
+      box-shadow: inset -1px 0 0 color-mix(in srgb, var(--line) 18%, transparent);
+    }
+
+    .lb-table thead th.col-rank {
+      background: var(--panel-2);
+      z-index: 3;
+    }
+
+    .lb-row.is-me td.col-rank {
+      background: color-mix(in srgb, var(--accent-soft) 52%, var(--panel));
+    }
+
+    .lb-row.is-baseline td.col-rank {
+      background: color-mix(in srgb, var(--accent-2) 9%, var(--panel));
+    }
+  }
+
+  @media (max-width: 820px) {
+    .det-kpis,
+    .ds-kpis {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .ov-grid,
+    .an-grid {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+
+  @media (max-width: 520px) {
+    .launch-btns {
+      width: 100%;
+    }
+
+    .launch-btn {
+      flex: 1 1 100%;
+      justify-content: center;
+    }
+  }
+</style>

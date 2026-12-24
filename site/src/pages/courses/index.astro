@@ -1,0 +1,198 @@
+---
+import Base from '../../layouts/Base.astro';
+import { getCourses, formatDate, formatPublishAt } from '../../lib/content';
+import { buildCoursesIndexJsonLd } from '../../lib/seo';
+
+const courses = await getCourses({ drafts: Astro.locals.isAdmin });
+const publicCourses = await getCourses({ publishedOnly: true });
+
+const plural = (n: number, one: string, few: string, many: string) => {
+  const d = n % 10;
+  const h = n % 100;
+  return d === 1 && h !== 11 ? one : d >= 2 && d <= 4 && (h < 12 || h > 14) ? few : many;
+};
+---
+
+<Base
+  title="Курсы"
+  section="courses"
+  description="Курсы и разборы задач по машинному обучению на simplicity.pt."
+  jsonLd={buildCoursesIndexJsonLd(publicCourses)}
+>
+  <div class="wrap page-shell">
+    <section class="courses-page">
+      <div class="section-head"><h1>Курсы</h1><span class="rule"></span></div>
+      {courses.length ? (
+        <p class="muted intro">Уроки по машинному обучению с примерами и интерактивными упражнениями.</p>
+      ) : (
+        <div class="surface course-panel">
+          <h2 class="title">Курсы хранятся отдельно</h2>
+          <p class="muted course-desc">В этой копии пока нет уроков. Уже можно решать задачи и тренироваться с NumPy и pandas.</p>
+          <a class="btn primary btn-sm" href="/tasks">Перейти к практике →</a>
+        </div>
+      )}
+      <div class="list">
+        {
+          courses.map((c, i) => {
+            const published = c.lessons.filter((l) => !l.draft && !l.scheduled);
+            const totalMin = published.reduce((sum, l) => sum + l.minutes, 0);
+            return (
+              <article class="surface course-panel">
+                <div class="course-head">
+                  <div class="course-head-copy">
+                    <span class="mono muted course-num">
+                      курс 0{i + 1} · {published.length} {plural(published.length, 'урок', 'урока', 'уроков')} · ~{totalMin} мин
+                    </span>
+                    <h2 class="title">
+                      <a href={`/courses/${c.slug}`}>{c.title}</a>
+                    </h2>
+                    <p class="muted course-desc">{c.description}</p>
+                  </div>
+                  <a class="btn btn-sm course-open" href={`/courses/${c.slug}`}>
+                    Открыть курс →
+                  </a>
+                </div>
+                <ol class="lessons">
+                  {c.lessons.map((l) => (
+                    <li>
+                      <a href={`/courses/${c.slug}/${l.slug}`}>
+                        <span class="chip">{l.label}</span>
+                        <span class="lt" set:html={l.titleHtml} />
+                        <span class:list={['muted', 'meta', { 'sched-meta': l.scheduled }]}>
+                          {l.scheduled ? `Выйдет ${formatPublishAt(l.publishAt, { short: true })}` : formatDate(l.date)}
+                        </span>
+                      </a>
+                    </li>
+                  ))}
+                </ol>
+              </article>
+            );
+          })
+        }
+      </div>
+    </section>
+  </div>
+</Base>
+
+<style>
+  .intro {
+    margin: -0.25rem 0 0;
+  }
+
+  .list {
+    display: grid;
+    gap: 1.5rem;
+    margin-top: 1.5rem;
+  }
+
+  .course-panel {
+    display: grid;
+    gap: 1rem;
+  }
+
+  .course-head {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 0.75rem 1.25rem;
+  }
+
+  .course-head-copy {
+    display: grid;
+    gap: 0.28rem;
+    flex: 1 1 320px;
+    min-width: 0;
+  }
+
+  .course-num {
+    font-size: 0.78rem;
+  }
+
+  .title {
+    margin: 0;
+    font-size: 1.55rem;
+    line-height: 1.2;
+  }
+
+  .title a {
+    text-decoration: none;
+  }
+
+  .title a:hover {
+    color: var(--accent-ink);
+  }
+
+  .course-desc {
+    margin: 0;
+    font-size: 0.95rem;
+  }
+
+  .course-open {
+    flex: none;
+  }
+
+  .lessons {
+    list-style: none;
+    padding: 0;
+    margin: 0;
+    border-top: var(--border-default);
+  }
+
+  .lessons a {
+    display: grid;
+    grid-template-columns: 7.25rem minmax(0, 1fr) auto;
+    gap: 1rem;
+    align-items: baseline;
+    padding: 0.62rem 0.35rem;
+    text-decoration: none;
+    border-bottom: var(--border-subtle);
+  }
+
+  .lessons li:last-child a {
+    border-bottom: 0;
+  }
+
+  .lessons a:hover {
+    background: var(--accent-soft);
+  }
+
+  .lessons .chip {
+    justify-self: start;
+  }
+
+  .meta {
+    font-size: 0.85rem;
+    white-space: nowrap;
+  }
+
+  .sched-meta {
+    color: var(--accent-ink);
+    font-weight: 600;
+  }
+
+  @media (max-width: 640px) {
+    .course-open {
+      width: 100%;
+    }
+
+    .lessons a {
+      grid-template-columns: auto minmax(0, 1fr);
+      align-items: center;
+      gap: 0.35rem 0.55rem;
+      padding: 0.8rem 0;
+    }
+
+    .lt {
+      grid-column: 1 / -1;
+      line-height: 1.4;
+    }
+
+    .meta {
+      grid-area: 1 / 2;
+      text-align: right;
+      font-size: 0.78rem;
+      white-space: normal;
+    }
+  }
+</style>

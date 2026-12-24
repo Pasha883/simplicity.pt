@@ -1,0 +1,30 @@
+---
+import PixelIcon from './PixelIcon.astro';
+
+interface Props {
+  title: string;
+  flat?: boolean;
+  class?: string;
+  bodyClass?: string;
+  as?: 'section' | 'article' | 'div' | 'aside';
+  id?: string;
+  hidden?: boolean;
+}
+const { title, flat = false, class: cls = '', bodyClass = '', as: Tag = 'div', ...rest } = Astro.props;
+---
+
+<Tag class:list={['win', { flat }, cls]} {...rest}>
+  <div class="win-bar">
+    <span class="win-title">{title}</span>
+    {!flat && (
+      <span class="win-btns" aria-hidden="true">
+        <i><PixelIcon name="min" size={10} /></i>
+        <i><PixelIcon name="max" size={10} /></i>
+        <i><PixelIcon name="close" size={10} /></i>
+      </span>
+    )}
+  </div>
+  <div class:list={['win-body', bodyClass]}>
+    <slot />
+  </div>
+</Tag>

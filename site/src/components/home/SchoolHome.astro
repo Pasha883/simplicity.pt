@@ -1,0 +1,834 @@
+---
+// Главная сайта курсов (simplicity.pt).
+import Base from '../../layouts/Base.astro';
+import Sigma from './Sigma.astro';
+import Window from '../Window.astro';
+import Ticker from '../Ticker.astro';
+import PixelIcon from '../PixelIcon.astro';
+import { getCourses, formatPublishAt } from '../../lib/content';
+import { MICRO_SKILLS } from '../../lib/micro-skills';
+import { TASK_BANK, TASK_TOPICS } from '../../lib/task-bank';
+import { LINKS } from '../../lib/site';
+import { buildSchoolHomeJsonLd } from '../../lib/seo';
+
+const courses = await getCourses({ drafts: Astro.locals.isAdmin });
+const publicCourses = await getCourses({ publishedOnly: true });
+const first = courses[0];
+const firstLesson = first?.lessons[0];
+const pythonCourse = courses.find((c) => c.slug === 'python-da');
+const lessonsTotal = publicCourses.reduce((a, c) => a + c.lessons.length, 0);
+const isLoggedIn = Boolean(Astro.locals.user);
+// 1 курс, 2 курса, 5 курсов
+const plural = (n: number, one: string, few: string, many: string) => {
+  const d = n % 10, h = n % 100;
+  return d === 1 && h !== 11 ? one : d >= 2 && d <= 4 && (h < 12 || h > 14) ? few : many;
+};
+---
+
+<Base section="home" jsonLd={buildSchoolHomeJsonLd(publicCourses)}>
+  <div class="wrap hero">
+    <Window title="simplicity.exe" class="hero-main" as="section">
+      <div class="intro">
+        <h1>simplicity<span class="dot">.</span>pt</h1>
+        <div class="art"><Sigma /></div>
+        <p class="lead">
+          Машинное обучение простым языком. Решайте задачи, пишите код на Python и проверяйте его прямо в браузере.
+        </p>
+      </div>
+      <ul class="facts">
+        {courses.length > 0 && <li><b>{courses.length}</b> {plural(courses.length, 'курс', 'курса', 'курсов')}</li>}
+        {lessonsTotal > 0 && <li><b>{lessonsTotal}</b> {plural(lessonsTotal, 'урок', 'урока', 'уроков')}</li>}
+        {!firstLesson && <li><b>{TASK_TOPICS.length}</b> {plural(TASK_TOPICS.length, 'тема', 'темы', 'тем')}</li>}
+        <li><b>{TASK_BANK.length}</b> {plural(TASK_BANK.length, 'задача', 'задачи', 'задач')}</li>
+        <li><b>0 ₽</b> навсегда</li>
+      </ul>
+      <div class="actions">
+        {
+          firstLesson && (
+            <a class="btn primary" href={`/courses/${first.slug}/${firstLesson.slug}`}>
+              Начать с первого урока →
+            </a>
+          )
+        }
+        {!firstLesson && <a class="btn primary" href="/tasks">Решать задачи →</a>}
+        {first ? <a class="btn" href="/courses">Все курсы</a> : <a class="btn" href="/iaio-quals">Рейтинг IAIO · демо</a>}
+      </div>
+    </Window>
+
+    <aside class="hero-side">
+      <div id="continue" class="hero-side-panel" hidden>
+        <span class="pixel hero-side-kicker" id="cont-what">продолжить чтение</span>
+        <a class="cont-link" id="cont-link" href="/courses">
+          <span class="chip hot" id="cont-label"></span>
+          <b id="cont-title"></b>
+        </a>
+        <div class="cont-bar-wrap">
+          <span class="cont-bar"><span class="cont-fill" id="cont-fill"></span></span>
+        </div>
+      </div>
+
+      <div id="quick-start" class="hero-side-panel">
+        <h2 class="pixel hero-side-kicker"><PixelIcon name="flag" size={17} /> С чего начать</h2>
+        <ul class="qs-list">
+          {first && (
+            <li>
+              <a href={`/courses/${first.slug}`} class="qs-link">
+                <span class="qs-icon"><PixelIcon name="book" size={19} /></span>
+                <strong>ML с нуля</strong>
+                <span class="muted">векторы, градиент, деревья и нейросети</span>
+              </a>
+            </li>
+          )}
+          {pythonCourse && (
+            <li>
+              <a href={`/courses/${pythonCourse.slug}`} class="qs-link">
+                <span class="qs-icon"><PixelIcon name="code" size={19} /></span>
+                <strong>Анализ данных на Python</strong>
+                <span class="muted">NumPy, Pandas и чистая подготовка фич</span>
+              </a>
+            </li>
+          )}
+          {!first && (
+            <li>
+              <a href="/tasks/numpy-100" class="qs-link">
+                <span class="qs-icon"><PixelIcon name="code" size={19} /></span>
+                <strong>NumPy 100</strong>
+                <span class="muted">массивы, индексы и матрицы</span>
+              </a>
+            </li>
+          )}
+          {!pythonCourse && (
+            <li>
+              <a href="/tasks/pandas-100" class="qs-link">
+                <span class="qs-icon"><PixelIcon name="book" size={19} /></span>
+                <strong>pandas 100</strong>
+                <span class="muted">таблицы, группировка и фильтры</span>
+              </a>
+            </li>
+          )}
+          <li>
+            <a href="/tasks" class="qs-link">
+              <span class="qs-icon"><PixelIcon name="tasks" size={19} /></span>
+              <strong>Банк из {TASK_BANK.length} задач</strong>
+              <span class="muted">короткие проверки по всем темам</span>
+            </a>
+          </li>
+        </ul>
+      </div>
+    </aside>
+  </div>
+
+  <Ticker />
+
+  <div class="wrap">
+    <section class="section" id="platform" aria-labelledby="platform-h">
+      <div class="section-head"><h2 id="platform-h">Как устроена платформа</h2><span class="rule"></span></div>
+      <div class="platform-grid">
+        <article class="surface feat-win">
+          <div class="feat-head">
+            <span class="mono muted feat-kicker">тренажёр и теория</span>
+            <h3>Что есть на сайте</h3>
+          </div>
+          <p class="muted feat-intro">
+            Уроки, задачи и карта навыков в одном месте:
+          </p>
+          <ul class="feat-list">
+            <li class="feat-row">
+              <span class="inset feat-ico" aria-hidden="true"><PixelIcon name="chart" size={20} /></span>
+              <div class="feat-copy">
+                <strong>Интерактивные уроки</strong>
+                <span class="muted">
+                  Внутри уроков можно крутить графики, векторы и матрицы, а в конце проверить себя в коротком квизе.
+                </span>
+              </div>
+            </li>
+            <li class="feat-row">
+              <span class="inset feat-ico" aria-hidden="true"><PixelIcon name="tasks" size={20} /></span>
+              <div class="feat-copy">
+                <strong>Банк из {TASK_BANK.length} задач по {TASK_TOPICS.length} темам</strong>
+                <span class="muted">
+                  От основ ML и линала до олимпиадных задач, к каждой есть подсказка и разбор.
+                </span>
+              </div>
+            </li>
+            <li class="feat-row">
+              <span class="inset feat-ico" aria-hidden="true"><PixelIcon name="graph" size={20} /></span>
+              <div class="feat-copy">
+                <strong>Граф из {MICRO_SKILLS.length} микронавыков</strong>
+                <span class="muted">
+                  Видно, какие темы уже закрыты и какой шаг логичнее разобрать следующим.
+                </span>
+              </div>
+            </li>
+          </ul>
+          <div class="feat-foot">
+            <a class="btn btn-sm" href="/tasks">Открыть банк задач →</a>
+          </div>
+        </article>
+
+        <article class="surface feat-win is-account">
+          <div class="feat-head">
+            <span class="mono feat-kicker is-hot">профиль и прогресс</span>
+            <h3>Зачем аккаунт</h3>
+          </div>
+          <p class="muted feat-intro">
+            Учиться можно и без регистрации, но с аккаунтом удобнее:
+          </p>
+          <ul class="feat-list">
+            <li class="feat-row">
+              <span class="inset feat-ico" aria-hidden="true"><PixelIcon name="sync" size={20} /></span>
+              <div class="feat-copy">
+                <strong>Прогресс с любого устройства</strong>
+                <span class="muted">
+                  Пройденные уроки и решённые задачи сохранятся в профиле, а то, что вы уже успели пройти, подтянется само.
+                </span>
+              </div>
+            </li>
+            <li class="feat-row">
+              <span class="inset feat-ico" aria-hidden="true"><PixelIcon name="trophy" size={20} /></span>
+              <div class="feat-copy">
+                <strong>Ранги и ритм учёбы</strong>
+                <span class="muted">
+                  Уровни за уроки и задачи, цель на неделю, календарь активности и ачивки.
+                </span>
+              </div>
+            </li>
+            <li class="feat-row">
+              <span class="inset feat-ico" aria-hidden="true"><PixelIcon name="key" size={20} /></span>
+              <div class="feat-copy">
+                <strong>Быстрый вход без паролей</strong>
+                <span class="muted">
+                  Через StackMoreLayers или Telegram, можно подключить оба сразу.
+                </span>
+              </div>
+            </li>
+          </ul>
+          <div class="feat-foot">
+            <a class="btn primary btn-sm" href="/cabinet">{isLoggedIn ? 'Открыть кабинет →' : 'Войти в кабинет →'}</a>
+          </div>
+        </article>
+      </div>
+    </section>
+
+    {courses.length > 0 && (
+      <section class="section" id="courses" aria-labelledby="courses-h">
+        <div class="section-head"><h2 id="courses-h">Курсы</h2><span class="rule"></span></div>
+        <div class="course-grid">
+          {
+            courses.map((c, i) => {
+              const published = c.lessons.filter((l) => !l.scheduled);
+              const upcoming = c.lessons.filter((l) => l.scheduled);
+              const preview = upcoming.length > 0 ? [...published.slice(-2), upcoming[0]] : published.slice(-3);
+              return (
+                <article class="surface is-interactive course-card">
+                  <div class="course-top">
+                    <span class="mono muted course-idx">0{i + 1}</span>
+                    <h3 class="course-name">
+                      <a href={`/courses/${c.slug}`}>{c.title}</a>
+                    </h3>
+                  </div>
+                  <p class="muted course-desc">{c.description}</p>
+                  <ol class="mini-list">
+                    {preview.map((l) => (
+                      <li>
+                        <a href={`/courses/${c.slug}/${l.slug}`}>
+                          <span class="chip">{l.label}</span>
+                          <span class="mini-ttl"><Fragment set:html={l.titleHtml} /></span>
+                          {l.scheduled && <span class="chip sched-mini">{formatPublishAt(l.publishAt, { short: true })}</span>}
+                        </a>
+                      </li>
+                    ))}
+                  </ol>
+                  <a class="btn btn-sm course-btn" href={`/courses/${c.slug}`}>
+                    Все {published.length}{upcoming.length > 0 ? ` (+${upcoming.length} скоро)` : ''} →
+                  </a>
+                </article>
+              );
+            })
+          }
+        </div>
+      </section>
+    )}
+
+    <section class="surface is-interactive channel">
+      <a class="channel-in" href={LINKS.channel} target="_blank" rel="noopener">
+        <span class="channel-ico" aria-hidden="true"><PixelIcon name="plane" size={36} /></span>
+        <span class="channel-text">
+          <span class="mono muted channel-kicker">telegram-канал</span>
+          <b>@simplicity_pt</b>
+          <span>Анонсы новых уроков, разборов и соревнований.</span>
+        </span>
+        <span class="btn primary channel-btn">Подписаться <PixelIcon name="ext" size={10} /></span>
+      </a>
+    </section>
+  </div>
+</Base>
+
+<script>
+  import { lastLesson, isRead, progressOf } from '../../scripts/progress';
+
+  // «Продолжить чтение»: последний открытый урок, а если он дочитан — следующий
+  const last = lastLesson();
+  const target = last && (isRead(last.key) ? last.next : last);
+  const contBox = document.getElementById('continue');
+  if (last && target && contBox) {
+    const p = progressOf(target.href.slice('/courses/'.length));
+    document.getElementById('cont-what')!.textContent = p ? `продолжить чтение · ${p}%` : 'следующий урок';
+    (document.getElementById('cont-link') as HTMLAnchorElement).href = target.href;
+    document.getElementById('cont-label')!.textContent = target.label;
+    document.getElementById('cont-title')!.textContent = target.title;
+    document.getElementById('cont-fill')!.style.width = p + '%';
+    contBox.hidden = false;
+  }
+</script>
+
+<style>
+  .hero {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) clamp(315px, 30vw, 360px);
+    gap: clamp(1.1rem, 2.2vw, 1.75rem);
+    margin-top: clamp(1.1rem, 3vw, 2.25rem);
+  }
+
+  .hero :global(.hero-main) {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .hero :global(.hero-main .win-body) {
+    --pad: clamp(1rem, 2.4vw, 2rem);
+    padding: var(--pad);
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    container-type: inline-size;
+  }
+
+  .intro {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 34%;
+    align-items: end;
+    gap: 0.9rem 0.6rem;
+  }
+
+  .art {
+    grid-area: 1 / 2 / span 2;
+  }
+
+  .hero-side {
+    display: flex;
+    flex-direction: column;
+    background: var(--panel);
+    border: var(--border-strong);
+    box-shadow: var(--shadow);
+    min-width: 0;
+  }
+
+  .hero-side-panel {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+  }
+
+  #quick-start {
+    flex: 1;
+  }
+
+  .hero-side-kicker {
+    display: flex;
+    align-items: center;
+    gap: 0.65rem;
+    margin: 0;
+    font-weight: 700;
+    font-size: 1.5rem;
+    line-height: 1.15;
+    padding: 0.65rem 1rem;
+    border-bottom: var(--border-strong);
+    background: var(--panel-2);
+  }
+
+  .hero-side-kicker :global(svg) {
+    color: var(--accent-ink);
+  }
+
+  #continue {
+    background: var(--accent-soft);
+    padding: 0.8rem 1rem;
+    gap: 0.4rem;
+    border-bottom: var(--border-strong);
+  }
+
+  #cont-what {
+    color: var(--accent-ink);
+    font-size: 1.24rem;
+    padding: 0;
+    border: 0;
+    background: none;
+  }
+
+  .cont-link {
+    display: grid;
+    gap: 0.45rem;
+    justify-items: start;
+    text-decoration: none;
+    line-height: 1.35;
+  }
+
+  .cont-link b {
+    font-size: 1.06rem;
+  }
+
+  .cont-link:hover b {
+    color: var(--accent-ink);
+  }
+
+  .cont-bar-wrap {
+    margin-top: auto;
+    padding-top: 0.4rem;
+  }
+
+  .cont-bar {
+    display: block;
+    height: 8px;
+    border: var(--border-default);
+    background: var(--panel-2);
+  }
+
+  .cont-fill {
+    display: block;
+    height: 100%;
+    width: 0;
+    background: var(--accent-bg);
+  }
+
+  .qs-list {
+    flex: 1;
+    list-style: none;
+    padding: 0;
+    margin: 0;
+    display: grid;
+    grid-auto-rows: 1fr;
+  }
+
+  .qs-list li + li {
+    border-top: var(--border-subtle);
+  }
+
+  .qs-link {
+    height: 100%;
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-content: center;
+    gap: 0.2rem 0.85rem;
+    padding: 0.9rem 1rem;
+    text-decoration: none;
+    line-height: 1.32;
+  }
+
+  .qs-link::after {
+    content: '→';
+    grid-area: 1 / 3 / span 2;
+    align-self: center;
+    font-size: 1.35rem;
+    color: var(--muted);
+  }
+
+  .qs-link:is(:hover, :focus-visible) {
+    background: var(--panel-2);
+    color: var(--accent-ink);
+  }
+
+  .qs-icon {
+    grid-area: 1 / 1 / span 2;
+    align-self: center;
+    width: 38px;
+    aspect-ratio: 1;
+    display: grid;
+    place-items: center;
+    background: var(--accent-soft);
+    color: var(--accent-ink);
+    border: var(--border-strong);
+    box-shadow: var(--shadow-sm);
+  }
+
+  .qs-list li:nth-child(2) .qs-icon {
+    background: color-mix(in srgb, var(--accent-2) 12%, var(--panel));
+    color: var(--accent-2);
+  }
+
+  .qs-list li:last-child .qs-icon {
+    background: var(--accent-3);
+    color: var(--on-accent-3);
+  }
+
+  .qs-link .muted {
+    font-size: 0.875rem;
+  }
+
+  #continue:not([hidden]) + #quick-start .muted {
+    display: none;
+  }
+
+  h1 {
+    font-family: var(--font-pixel);
+    font-size: clamp(2.15rem, 12cqi, 5.35rem);
+    line-height: 0.95;
+    margin: 0;
+    letter-spacing: 0.01em;
+  }
+
+  .dot {
+    color: var(--accent-ink);
+  }
+
+  .lead {
+    font-size: clamp(1rem, 2.7cqi, 1.12rem);
+    margin: 0;
+    line-height: 1.52;
+    text-wrap: pretty;
+  }
+
+  .facts {
+    list-style: none;
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    padding: 0.9rem 0;
+    margin: 1.25rem 0;
+    border-block: var(--border-subtle);
+    font-size: 0.94rem;
+    line-height: 1.2;
+    text-align: center;
+  }
+
+  .facts li + li {
+    border-left: var(--border-subtle);
+  }
+
+  .facts b {
+    color: var(--accent-ink);
+    font: 700 clamp(1.7rem, 5.8cqi, 2.1rem)/1 var(--font-pixel);
+    display: block;
+    margin-bottom: 0.18rem;
+  }
+
+  .actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.75rem;
+  }
+
+  @container (max-width: 540px) {
+    .intro {
+      grid-template-columns: minmax(0, 1fr) 33%;
+      align-items: center;
+      gap: 0.65rem 0.25rem;
+    }
+    h1 {
+      font-size: 14.5cqi;
+    }
+    .art {
+      grid-row: 1;
+    }
+    .lead {
+      grid-column: 1 / -1;
+    }
+    .facts {
+      margin-block: 1rem;
+      padding-block: 0.7rem;
+      font-size: clamp(0.75rem, 4.3cqi, 0.9rem);
+    }
+    .actions .btn {
+      flex: 1 1 auto;
+      justify-content: center;
+      padding-inline: 0.6rem;
+    }
+  }
+
+  @container (max-width: 340px) {
+    .actions {
+      display: grid;
+      gap: 0.55rem;
+    }
+  }
+
+  .platform-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 1.35rem;
+    align-items: stretch;
+  }
+
+  .feat-win {
+    display: flex;
+    flex-direction: column;
+    gap: 0.9rem;
+  }
+
+  .feat-head {
+    display: grid;
+    gap: 0.25rem;
+  }
+
+  .feat-kicker {
+    font-size: 0.76rem;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+  }
+
+  .feat-kicker.is-hot {
+    color: var(--accent-ink);
+    font-weight: 700;
+  }
+
+  .feat-head h3 {
+    margin: 0;
+    font-family: var(--font-pixel);
+    font-size: 1.55rem;
+    line-height: 1.1;
+  }
+
+  .feat-intro {
+    margin: 0;
+    font-size: 0.94rem;
+    line-height: 1.45;
+  }
+
+  .feat-list {
+    list-style: none;
+    padding: 0;
+    margin: 0;
+    display: grid;
+    gap: 0.85rem;
+  }
+
+  .feat-row {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.75rem;
+    min-width: 0;
+  }
+
+  .feat-ico {
+    width: 36px;
+    height: 36px;
+    padding: 0;
+    flex: none;
+    display: grid;
+    place-items: center;
+    color: var(--accent-2);
+  }
+
+  .feat-win.is-account .feat-ico {
+    border-color: color-mix(in srgb, var(--accent-ink) 40%, transparent);
+    background: var(--accent-soft);
+    color: var(--accent-ink);
+  }
+
+  .feat-copy {
+    display: grid;
+    gap: 0.15rem;
+    min-width: 0;
+    line-height: 1.42;
+  }
+
+  .feat-copy strong {
+    font-size: 0.98rem;
+  }
+
+  .feat-copy span {
+    font-size: 0.88rem;
+  }
+
+  .feat-foot {
+    margin-top: auto;
+    padding-top: 0.4rem;
+  }
+
+  .course-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(310px, 100%), 1fr));
+    gap: 1.35rem;
+  }
+
+  .course-card {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+  }
+
+  .course-top {
+    display: flex;
+    align-items: baseline;
+    gap: 0.55rem;
+  }
+
+  .course-idx {
+    display: inline-grid;
+    place-items: center;
+    flex: none;
+    width: 2rem;
+    height: 2rem;
+    color: var(--accent-ink);
+    background: var(--accent-soft);
+    border: 1px solid currentColor;
+    font-size: 0.85rem;
+    font-weight: 700;
+  }
+
+  .course-name {
+    font-size: 1.4rem;
+    margin: 0;
+    line-height: 1.2;
+  }
+
+  .course-name a {
+    text-decoration: none;
+  }
+
+  .course-name a:hover {
+    color: var(--accent-ink);
+  }
+
+  .course-desc {
+    margin: 0;
+    font-size: 0.93rem;
+    line-height: 1.45;
+  }
+
+  .mini-list {
+    list-style: none;
+    padding: 0;
+    margin: 0.15rem 0 0.45rem;
+    display: grid;
+    gap: 0.45rem;
+  }
+
+  .mini-list a {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: baseline;
+    gap: 0.35rem 0.6rem;
+    text-decoration: none;
+    padding-block: 0.55rem;
+    border-top: var(--border-subtle);
+    font-size: 0.92rem;
+    line-height: 1.4;
+    overflow-wrap: anywhere;
+  }
+
+  .mini-list a:hover .mini-ttl {
+    color: var(--accent-ink);
+  }
+
+  .sched-mini {
+    grid-column: 2;
+    justify-self: start;
+    font-size: 0.75rem;
+    border-color: var(--accent-ink);
+    background: var(--accent-soft);
+    color: var(--accent-ink);
+  }
+
+  .course-btn {
+    margin-top: auto;
+    align-self: flex-start;
+  }
+
+  .channel {
+    margin-top: var(--section-gap);
+  }
+
+  .channel-in {
+    display: flex;
+    align-items: center;
+    gap: 1rem 1.35rem;
+    text-decoration: none;
+  }
+
+  .channel-ico {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 68px;
+    height: 68px;
+    color: var(--on-accent-2);
+    background: var(--accent-2-bg);
+    border: 2px solid var(--line);
+    box-shadow: var(--shadow-sm);
+  }
+
+  .channel-text {
+    display: grid;
+    gap: 0.15rem;
+    flex: 1;
+    min-width: 0;
+    line-height: 1.38;
+  }
+
+  .channel-kicker {
+    font-size: 0.75rem;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+  }
+
+  .channel-text b {
+    font-family: var(--font-pixel);
+    font-size: clamp(1.35rem, 4.5vw, 1.85rem);
+    line-height: 1;
+  }
+
+  .channel-in:hover b {
+    color: var(--accent-ink);
+  }
+
+  .channel-btn {
+    flex: none;
+  }
+
+  @media (max-width: 860px) {
+    .hero {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 1.25rem;
+    }
+
+    .platform-grid {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 1.15rem;
+    }
+  }
+
+  @media (max-width: 640px) {
+    .channel-in {
+      flex-wrap: wrap;
+    }
+
+    .channel-ico {
+      width: 56px;
+      height: 56px;
+    }
+
+    .channel-text {
+      flex-basis: calc(100% - 56px - 1.35rem);
+    }
+
+    .channel-btn {
+      flex: 1;
+      justify-content: center;
+    }
+  }
+
+  @media (max-width: 520px) {
+    .qs-link {
+      padding: 0.85rem;
+      gap: 0.2rem 0.7rem;
+    }
+    .feat-foot .btn,
+    .course-btn {
+      width: 100%;
+    }
+    .channel-in {
+      gap: 0.85rem;
+    }
+  }
+</style>

@@ -1,0 +1,1074 @@
+---
+import Admin from '../../layouts/Admin.astro';
+import PixelIcon from '../../components/PixelIcon.astro';
+import { getCourses } from '../../lib/content';
+import { loadDays, allVotes } from '../../lib/stats';
+import { isUserPublic, listAllSiteUsers } from '../../lib/user-auth';
+import { AVATAR_FRAMES, PROFILE_BANNERS, PROFILE_TITLES } from '../../lib/profile-cosmetics';
+import { TASK_BANK, TOPIC_MAP, USER_LEVEL_RANKS, computeUserXp, isDrillTaskId } from '../../lib/task-bank';
+import { listReports } from '../../lib/reports';
+
+const PERIODS = [7, 30, 90];
+const n = PERIODS.includes(Number(Astro.url.searchParams.get('days'))) ? Number(Astro.url.searchParams.get('days')) : 30;
+const days = loadDays(n);
+const votes = allVotes();
+const courses = await getCourses({ drafts: true });
+
+const sumMap = (key: 'views' | 'refs' | 'devices' | 'browsers' | 'reads') => {
+  const out: Record<string, number> = {};
+  for (const d of days) for (const [k, v] of Object.entries(d[key] ?? {})) out[k] = (out[k] ?? 0) + v;
+  return out;
+};
+const views = sumMap('views');
+const reads = sumMap('reads');
+const timeSum: Record<string, number> = {};
+for (const d of days) for (const [k, v] of Object.entries(d.time ?? {})) timeSum[k] = (timeSum[k] ?? 0) + v.sum;
+
+const totalViews = Object.values(views).reduce((a, b) => a + b, 0);
+const totalVisitors = days.reduce((a, d) => a + (d.uniques ?? 0), 0);
+const totalCookied = days.reduce((a, d) => a + (d.cookied ?? 0), 0);
+const totalReturning = days.reduce((a, d) => a + (d.returning ?? 0), 0);
+const totalReads = Object.values(reads).reduce((a, b) => a + b, 0);
+const totalLikes = Object.values(votes).reduce((a, v) => a + v.likes, 0);
+const totalDislikes = Object.values(votes).reduce((a, v) => a + v.dislikes, 0);
+
+const top = (o: Record<string, number>, k = 10) =>
+  Object.entries(o)
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, k);
+
+const fmtTime = (sec: number) => {
+  if (!sec) return '—';
+  const m = Math.floor(sec / 60);
+  const s = Math.round(sec % 60);
+  return m ? `${m} мин ${s} с` : `${s} с`;
+};
+const pct = (a: number, b: number) => (b ? `${Math.round((a / b) * 100)}%` : '—');
+
+// График просмотров по дням
+const W = 900;
+const H = 220;
+const PAD = { l: 38, r: 8, t: 10, b: 26 };
+const maxV = Math.max(1, ...days.map((d) => Object.values(d.views).reduce((a, b) => a + b, 0)));
+const niceMax = (() => {
+  const p = 10 ** Math.floor(Math.log10(maxV));
+  for (const m of [1, 2, 2.5, 5, 10]) if (m * p >= maxV) return m * p;
+  return 10 * p;
+})();
+const ticks = [0, niceMax / 2, niceMax];
+const bw = (W - PAD.l - PAD.r) / days.length;
+const y = (v: number) => PAD.t + (H - PAD.t - PAD.b) * (1 - v / niceMax);
+const bars = days.map((d, i) => {
+  const v = Object.values(d.views).reduce((a, b) => a + b, 0);
+  const x = PAD.l + i * bw;
+  return { d, v, x, top: y(v), h: H - PAD.b - y(v) };
+});
+const fmtDay = (iso: string) =>
+  new Date(iso + 'T12:00:00Z').toLocaleDateString('ru-RU', { day: 'numeric', month: 'short', timeZone: 'UTC' });
+const labelEvery = Math.ceil(days.length / 7);
+
+// Уроки
+const lessonRows = courses.flatMap((c) =>
+  c.lessons.map((l) => {
+    const p = `/courses/${c.slug}/${l.slug}`;
+    const v = votes[`${c.slug}/${l.slug}`] ?? { likes: 0, dislikes: 0 };
+    return {
+      c,
+      l,
+      p,
+      views: views[p] ?? 0,
+      reads: reads[p] ?? 0,
+      time: views[p] ? (timeSum[p] ?? 0) / views[p] : 0,
+      ...v,
+    };
+  }),
+);
+const maxLessonViews = Math.max(1, ...lessonRows.map((r) => r.views));
+
+const lists = [
+  { title: 'Откуда приходят', data: top(sumMap('refs')), empty: 'Пока все заходят напрямую' },
+  { title: 'Устройства', data: top(sumMap('devices')), empty: 'Нет данных' },
+  { title: 'Браузеры', data: top(sumMap('browsers')), empty: 'Нет данных' },
+];
+
+// Пользователи сайта и тренажёр
+const siteUsers = listAllSiteUsers();
+const weekAgoMs = Date.now() - 7 * 86_400_000;
+const latestActivityMs = (u: (typeof siteUsers)[number]): number => {
+  const stamps = [u.lastLoginAt];
+  for (const l of Object.values(u.progress.lessons)) if (l?.updatedAt) stamps.push(l.updatedAt);
+  for (const q of Object.values(u.progress.quizzes)) if (q?.updatedAt) stamps.push(q.updatedAt);
+  for (const t of Object.values(u.progress.tasks)) if (t?.updatedAt) stamps.push(t.updatedAt);
+  let best = 0;
+  for (const s of stamps) {
+    const ms = s ? Date.parse(s) : NaN;
+    if (Number.isFinite(ms) && ms > best) best = ms;
+  }
+  return best;
+};
+
+let tgLinkedCount = 0;
+let smlLinkedCount = 0;
+let publicProfilesCount = 0;
+let active7dCount = 0;
+let totalSolvedAcrossUsers = 0;
+const levelBuckets = new Map<number, number>();
+for (const r of USER_LEVEL_RANKS) levelBuckets.set(r.level, 0);
+
+const taskAgg = new Map<
+  string,
+  { usersAttempted: number; usersSolved: number; totalAttempts: number; wrongAttempts: number }
+>();
+
+for (const u of siteUsers) {
+  if (u.telegram) tgLinkedCount += 1;
+  if (u.sml) smlLinkedCount += 1;
+  if (isUserPublic(u)) publicProfilesCount += 1;
+  if (latestActivityMs(u) >= weekAgoMs) active7dCount += 1;
+
+  let doneL = 0;
+  for (const v of Object.values(u.progress.lessons)) if (v?.read) doneL += 1;
+  let rightQ = 0;
+  for (const q of Object.values(u.progress.quizzes)) {
+    for (const a of Object.values(q?.answers ?? {})) if (a?.done && a?.ok) rightQ += 1;
+  }
+  let solvedT = 0;
+  let solvedD = 0;
+  for (const [tid, st] of Object.entries(u.progress.tasks)) {
+    if (!st) continue;
+    const att = st.attempts || 0;
+    if (st.solved) {
+      if (isDrillTaskId(tid)) solvedD += 1;
+      else solvedT += 1;
+    }
+    if (att > 0) {
+      const cur = taskAgg.get(tid) ?? { usersAttempted: 0, usersSolved: 0, totalAttempts: 0, wrongAttempts: 0 };
+      cur.usersAttempted += 1;
+      cur.totalAttempts += att;
+      if (st.solved) {
+        cur.usersSolved += 1;
+        cur.wrongAttempts += Math.max(0, att - 1);
+      } else {
+        cur.wrongAttempts += att;
+      }
+      taskAgg.set(tid, cur);
+    }
+  }
+  totalSolvedAcrossUsers += solvedT + solvedD;
+  const maxRankLevel = USER_LEVEL_RANKS[USER_LEVEL_RANKS.length - 1]?.level ?? 6;
+  const lvl = Math.min(maxRankLevel, Math.max(1, computeUserXp(doneL, solvedT, rightQ, solvedD).level));
+  levelBuckets.set(lvl, (levelBuckets.get(lvl) ?? 0) + 1);
+}
+
+const avgSolvedTasks = siteUsers.length > 0 ? (totalSolvedAcrossUsers / siteUsers.length).toFixed(1) : '0';
+
+const hardestTasks = TASK_BANK.map((t) => {
+  const agg = taskAgg.get(t.id);
+  if (!agg || agg.totalAttempts === 0) return null;
+  const failRate = Math.round((agg.wrongAttempts / agg.totalAttempts) * 100);
+  return {
+    id: t.id,
+    title: t.title,
+    topic: TOPIC_MAP[t.topic]?.shortTitle ?? t.topic,
+    ...agg,
+    failRate,
+  };
+})
+  .filter((x): x is NonNullable<typeof x> => Boolean(x))
+  .sort((a, b) => b.failRate - a.failRate || b.wrongAttempts - a.wrongAttempts || b.totalAttempts - a.totalAttempts)
+  .slice(0, 15);
+
+const typoReports = listReports();
+const openReportsCount = typoReports.filter((r) => r.status === 'open').length;
+const shownReports = typoReports.slice(0, 40);
+const fmtReportDate = (iso: string) =>
+  new Date(iso).toLocaleString('ru-RU', {
+    day: '2-digit',
+    month: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    timeZone: 'Europe/Moscow',
+  });
+---
+
+<Admin title="Статистика" active="stats">
+  <div class="adm-head">
+    <div class="adm-head-copy">
+      <span class="adm-kicker mono">Аналитика и обратная связь</span>
+      <h1>Статистика</h1>
+      <p class="adm-head-sub">
+        Данные за {n} дней · аккаунтов на платформе: {siteUsers.length}
+      </p>
+    </div>
+    <nav class="adm-head-actions adm-pill-row" aria-label="Период">
+      {
+        PERIODS.map((p) => (
+          <a class:list={['adm-pill', { 'is-active': p === n }]} href={`?days=${p}`} aria-current={p === n ? 'page' : undefined}>
+            {p} дней
+          </a>
+        ))
+      }
+    </nav>
+  </div>
+
+  <nav class="adm-pill-row adm-jump-row" aria-label="Разделы статистики">
+    <a class="adm-pill" href="#traffic">Трафик</a>
+    <a class="adm-pill" href="#lessons">Уроки</a>
+    <a class="adm-pill" href="#users">Пользователи</a>
+    <a class="adm-pill" href="#tasks">Задачи</a>
+    <a class="adm-pill" href="#reports">
+      Опечатки
+      {openReportsCount > 0 && <span class="adm-badge is-sched">{openReportsCount}</span>}
+    </a>
+  </nav>
+
+  <div class="adm-kpis">
+    <div class="adm-kpi">
+      <span class="adm-kpi-val">{totalViews}</span>
+      <span class="adm-kpi-lbl">Просмотров</span>
+      <span class="adm-kpi-sub">за выбранные {n} дней</span>
+    </div>
+    <div class="adm-kpi">
+      <span class="adm-kpi-val">{totalVisitors}</span>
+      <span class="adm-kpi-lbl">Посетителей</span>
+      <span class="adm-kpi-sub">уникальных за день, сумма</span>
+    </div>
+    <div class="adm-kpi">
+      <span class="adm-kpi-val">{totalReturning}</span>
+      <span class="adm-kpi-lbl">Вернулись снова</span>
+      <span class="adm-kpi-sub">из {totalCookied} с cookie за день</span>
+    </div>
+    <div class="adm-kpi">
+      <span class="adm-kpi-val">{totalReads}</span>
+      <span class="adm-kpi-lbl">Дочитали уроки</span>
+      <span class="adm-kpi-sub">прокрутили до конца</span>
+    </div>
+    <div class="adm-kpi">
+      <span class="adm-kpi-val votes">
+        <span class="like-c"><PixelIcon name="heart" size={18} /> {totalLikes}</span>
+        <span class="dis-c"><PixelIcon name="heartbreak" size={18} /> {totalDislikes}</span>
+      </span>
+      <span class="adm-kpi-lbl">Оценок уроков</span>
+      <span class="adm-kpi-sub">за всё время</span>
+    </div>
+  </div>
+
+  <div class="adm-stack">
+    <section class="adm-card" id="traffic">
+      <div class="adm-card-head">
+        <h2 class="adm-card-title">Просмотры по дням</h2>
+        <div class="adm-pill-row">
+          <span class="adm-badge mono">{n} дней · {totalViews} просм.</span>
+          <button type="button" class="adm-fold-btn" data-fold-btn aria-expanded="true">
+            <span data-fold-lbl>Свернуть</span>
+            <span class="adm-fold-ico" aria-hidden="true">
+              <PixelIcon name="up" size={11} />
+            </span>
+          </button>
+        </div>
+      </div>
+      <div class="adm-card-body" data-fold-body>
+        <div class="chart" id="chart">
+          <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`Просмотры по дням за ${n} дней, всего ${totalViews}`}>
+            {
+              ticks.map((t) => (
+                <g>
+                  <line x1={PAD.l} x2={W - PAD.r} y1={y(t)} y2={y(t)} class="grid" />
+                  <text x={PAD.l - 6} y={y(t) + 4} class="tick" text-anchor="end">
+                    {t}
+                  </text>
+                </g>
+              ))
+            }
+            {
+              bars.map((b, i) => (
+                <g class="bar" data-tip={`${fmtDay(b.d.date)}: ${b.v} просм., ${b.d.uniques ?? 0} посет.`}>
+                  <rect class="hit" x={b.x} y={PAD.t} width={bw} height={H - PAD.t - PAD.b} />
+                  {b.v > 0 && (
+                    <path
+                      class="fill"
+                      d={(() => {
+                        const x0 = b.x + 1;
+                        const w = Math.max(2, bw - 2);
+                        const r = Math.min(4, w / 2, b.h);
+                        const yb = H - PAD.b;
+                        return `M${x0},${yb} V${b.top + r} Q${x0},${b.top} ${x0 + r},${b.top} H${x0 + w - r} Q${x0 + w},${b.top} ${x0 + w},${b.top + r} V${yb} Z`;
+                      })()}
+                    />
+                  )}
+                  {i % labelEvery === 0 && (
+                    <text x={b.x + bw / 2} y={H - 8} class="tick" text-anchor="middle">
+                      {fmtDay(b.d.date)}
+                    </text>
+                  )}
+                </g>
+              ))
+            }
+            <line x1={PAD.l} x2={W - PAD.r} y1={H - PAD.b} y2={H - PAD.b} class="axis" />
+          </svg>
+          <div class="tip" id="tip" hidden></div>
+        </div>
+        <details class="table-view">
+          <summary>Показать таблицей</summary>
+          <div class="adm-table-wrap adm-scroll-box is-compact">
+            <table class="adm-table">
+              <thead>
+                <tr>
+                  <th>День</th>
+                  <th>Просмотры</th>
+                  <th>Посетители</th>
+                </tr>
+              </thead>
+              <tbody>
+                {bars.slice().reverse().map((b) => (
+                  <tr>
+                    <td>{fmtDay(b.d.date)}</td>
+                    <td class="num">{b.v}</td>
+                    <td class="num">{b.d.uniques ?? 0}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </details>
+      </div>
+    </section>
+
+    <section class="adm-card" id="lessons">
+      <div class="adm-card-head">
+        <h2 class="adm-card-title">Показатели уроков</h2>
+        <div class="adm-pill-row">
+          <span class="adm-badge mono">{lessonRows.length} материалов</span>
+          <button type="button" class="adm-fold-btn" data-fold-btn aria-expanded="true">
+            <span data-fold-lbl>Свернуть</span>
+            <span class="adm-fold-ico" aria-hidden="true">
+              <PixelIcon name="up" size={11} />
+            </span>
+          </button>
+        </div>
+      </div>
+      <div class="adm-table-wrap adm-scroll-box" data-fold-body>
+        <table class="adm-table">
+          <thead>
+            <tr>
+              <th>Урок</th>
+              <th>Просмотры</th>
+              <th title="Сколько раз урок прокрутили до конца">Дочитали</th>
+              <th title="Среднее время на открытой вкладке">Ср. время</th>
+              <th><PixelIcon name="heart" size={14} /></th>
+              <th><PixelIcon name="heartbreak" size={14} /></th>
+            </tr>
+          </thead>
+          <tbody>
+            {
+              lessonRows.map((r) => (
+                <tr>
+                  <td class="lt">
+                    <span class="adm-badge">{r.l.label || r.l.slug}</span>{' '}
+                    <a href={r.p} target="_blank" rel="noopener" set:html={r.l.titleHtml} />
+                  </td>
+                  <td class="num">
+                    <span class="mbar" style={`--w:${(r.views / maxLessonViews) * 100}%`} />
+                    {r.views}
+                  </td>
+                  <td class="num">{r.reads ? `${r.reads} · ${pct(r.reads, r.views)}` : '—'}</td>
+                  <td class="num">{fmtTime(r.time)}</td>
+                  <td class="num">{r.likes || '—'}</td>
+                  <td class="num">{r.dislikes || '—'}</td>
+                </tr>
+              ))
+            }
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <div class="adm-grid-2">
+      <section class="adm-card">
+        <div class="adm-card-head">
+          <h2 class="adm-card-title">Популярные страницы</h2>
+          <button type="button" class="adm-fold-btn" data-fold-btn aria-expanded="true">
+            <span data-fold-lbl>Свернуть</span>
+            <span class="adm-fold-ico" aria-hidden="true">
+              <PixelIcon name="up" size={11} />
+            </span>
+          </button>
+        </div>
+        {
+          top(views).length ? (
+            <div class="adm-table-wrap adm-scroll-box is-compact" data-fold-body>
+              <table class="adm-table">
+                <tbody>
+                  {top(views).map(([k, v]) => (
+                    <tr>
+                      <td class="lt mono small">
+                        <a
+                          href={k.startsWith('/') ? k : '/'}
+                          target="_blank"
+                          rel="noopener"
+                        >
+                          {k}
+                        </a>
+                      </td>
+                      <td class="num">{v}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            <div class="adm-card-body" data-fold-body>
+              <p class="muted" style="margin:0">Пока пусто.</p>
+            </div>
+          )
+        }
+      </section>
+
+      {
+        lists.map((l) => (
+          <section class="adm-card">
+            <div class="adm-card-head">
+              <h2 class="adm-card-title">{l.title}</h2>
+              <button type="button" class="adm-fold-btn" data-fold-btn aria-expanded="true">
+                <span data-fold-lbl>Свернуть</span>
+                <span class="adm-fold-ico" aria-hidden="true">
+                  <PixelIcon name="up" size={11} />
+                </span>
+              </button>
+            </div>
+            {l.data.length ? (
+              <div class="adm-table-wrap adm-scroll-box is-compact" data-fold-body>
+                <table class="adm-table">
+                  <tbody>
+                    {l.data.map(([k, v]) => (
+                      <tr>
+                        <td class="lt">{k}</td>
+                        <td class="num">{v}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            ) : (
+              <div class="adm-card-body" data-fold-body>
+                <p class="muted" style="margin:0">{l.empty}</p>
+              </div>
+            )}
+          </section>
+        ))
+      }
+    </div>
+
+    <section class="adm-card" id="users">
+      <div class="adm-card-head">
+        <h2 class="adm-card-title">Пользователи и уровни</h2>
+        <div class="adm-pill-row">
+          <span class="adm-badge is-sched">Аккаунтов: {siteUsers.length}</span>
+          <span class="adm-badge">Активных 7д: {active7dCount}</span>
+          <span class="adm-badge">Среднее задач: {avgSolvedTasks}</span>
+          <button type="button" class="adm-fold-btn" data-fold-btn aria-expanded="true">
+            <span data-fold-lbl>Свернуть</span>
+            <span class="adm-fold-ico" aria-hidden="true">
+              <PixelIcon name="up" size={11} />
+            </span>
+          </button>
+        </div>
+      </div>
+      <div class="adm-card-body adm-users-body" data-fold-body>
+        <div class="adm-pill-row">
+          <span class="adm-badge">Telegram: {tgLinkedCount}</span>
+          <span class="adm-badge">StackMoreLayers: {smlLinkedCount}</span>
+          <span class="adm-badge">Публичных профилей: {publicProfilesCount}</span>
+        </div>
+
+        <div class="adm-lvl-grid">
+          {
+            USER_LEVEL_RANKS.map((r) => {
+              const cnt = levelBuckets.get(r.level) ?? 0;
+              const share = siteUsers.length > 0 ? Math.round((cnt / siteUsers.length) * 100) : 0;
+              return (
+                <div class="adm-lvl-row">
+                  <div class="adm-lvl-top">
+                    <span class="mono small">
+                      Ур. {r.level === 6 ? '6+' : r.level} · <b>{r.rank}</b>
+                    </span>
+                    <span class="mono small">
+                      <b>{cnt}</b> <span class="muted">({share}%)</span>
+                    </span>
+                  </div>
+                  <div class="adm-lvl-bar" aria-hidden="true">
+                    <span style={`width:${share}%`} />
+                  </div>
+                </div>
+              );
+            })
+          }
+        </div>
+      </div>
+    </section>
+
+    <section class="adm-card" id="cosmetics-grant">
+      <div class="adm-card-head">
+        <div class="adm-pill-row">
+          <h2 class="adm-card-title">Выдача рамок и титулов</h2>
+          <span class="adm-card-sub">Ручная выдача наград пользователям по @username</span>
+        </div>
+        <button type="button" class="adm-fold-btn" data-fold-btn aria-expanded="false">
+          <span data-fold-lbl>Развернуть</span>
+          <span class="adm-fold-ico" aria-hidden="true">
+            <PixelIcon name="down" size={11} />
+          </span>
+        </button>
+      </div>
+      <div class="adm-card-body" data-fold-body hidden>
+        <form id="adm-cos-form" class="adm-cos-form">
+          <input
+            type="text"
+            name="username"
+            list="adm-users-datalist"
+            placeholder="@username"
+            required
+          />
+          <datalist id="adm-users-datalist">
+            {siteUsers.map((u) => <option value={u.username}>{u.displayName}</option>)}
+          </datalist>
+          <select name="frame">
+            <option value="">— рамка (не менять) —</option>
+            {AVATAR_FRAMES.filter((f) => f.id !== 'none').map((f) => (
+              <option value={f.id}>{f.name}</option>
+            ))}
+          </select>
+          <select name="title">
+            <option value="">— титул (не менять) —</option>
+            {PROFILE_TITLES.filter((t) => t.id !== 'none').map((t) => (
+              <option value={t.id}>{t.name}</option>
+            ))}
+          </select>
+          <select name="banner">
+            <option value="">— фон (не менять) —</option>
+            {PROFILE_BANNERS.filter((b) => b.id !== 'none').map((b) => (
+              <option value={b.id}>{b.name}</option>
+            ))}
+          </select>
+          <select name="mode">
+            <option value="grant">Выдать</option>
+            <option value="revoke">Снять выдачу</option>
+          </select>
+          <button type="submit" class="btn primary btn-sm">Применить</button>
+        </form>
+        <p id="adm-cos-msg" class="mono small muted" hidden></p>
+      </div>
+    </section>
+
+    <section class="adm-card" id="tasks">
+      <div class="adm-card-head">
+        <div class="adm-pill-row">
+          <h2 class="adm-card-title">Сложные задачи тренажёра</h2>
+          <span class="adm-card-sub">Топ-15 по доле ошибок среди решаемых</span>
+        </div>
+        <button type="button" class="adm-fold-btn" data-fold-btn aria-expanded="true">
+          <span data-fold-lbl>Свернуть</span>
+          <span class="adm-fold-ico" aria-hidden="true">
+            <PixelIcon name="up" size={11} />
+          </span>
+        </button>
+      </div>
+      {
+        hardestTasks.length ? (
+          <div class="adm-table-wrap adm-scroll-box" data-fold-body>
+            <table class="adm-table">
+              <thead>
+                <tr>
+                  <th>Задача</th>
+                  <th>Тема</th>
+                  <th>Решали</th>
+                  <th>Попыток</th>
+                  <th>Ошибок</th>
+                  <th>Доля ошибок</th>
+                </tr>
+              </thead>
+              <tbody>
+                {hardestTasks.map((t) => (
+                  <tr>
+                    <td class="lt">
+                      <a href={`/tasks?task=${t.id}`} target="_blank" rel="noopener">
+                        {t.title}
+                      </a>
+                    </td>
+                    <td class="num">
+                      <span class="adm-badge">{t.topic}</span>
+                    </td>
+                    <td class="num">
+                      {t.usersSolved}/{t.usersAttempted}
+                    </td>
+                    <td class="num">{t.totalAttempts}</td>
+                    <td class="num">{t.wrongAttempts}</td>
+                    <td class="num">
+                      <span class="mbar" style={`--w:${t.failRate}%`} />
+                      {t.failRate}%
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <div class="adm-card-body" data-fold-body>
+            <p class="muted" style="margin:0">Попыток решения задач пока нет.</p>
+          </div>
+        )
+      }
+    </section>
+
+    <section class="adm-card" id="reports">
+      <div class="adm-card-head">
+        <div class="adm-pill-row">
+          <h2 class="adm-card-title">Сообщения об опечатках</h2>
+          <span class:list={['adm-badge', { 'is-sched': openReportsCount > 0 }]} id="open-reports-chip">
+            Открытых: {openReportsCount}
+          </span>
+          <span class="adm-badge is-muted">Всего: {typoReports.length}</span>
+        </div>
+        <div class="adm-pill-row">
+          <div class="adm-pill-row" role="group" aria-label="Фильтр опечаток">
+            <button type="button" class="adm-pill is-active" data-rep-filter="all" aria-pressed="true">Все</button>
+            <button type="button" class="adm-pill" data-rep-filter="open" aria-pressed="false">Только открытые</button>
+          </div>
+          <button type="button" class="adm-fold-btn" data-fold-btn aria-expanded="true">
+            <span data-fold-lbl>Свернуть</span>
+            <span class="adm-fold-ico" aria-hidden="true">
+              <PixelIcon name="up" size={11} />
+            </span>
+          </button>
+        </div>
+      </div>
+
+      <div class="adm-card-body adm-scroll-box" data-fold-body>
+        {
+          shownReports.length ? (
+            <>
+              <div class="rep-list" id="admin-reports-list">
+                {shownReports.map((rep) => (
+                  <article
+                    class:list={['rep-row', { 'is-resolved': rep.status === 'resolved' }]}
+                    data-rep-id={rep.id}
+                    data-rep-state={rep.status}
+                  >
+                    <div class="rep-meta">
+                      <div class="rep-head">
+                        <span class:list={['adm-badge', rep.status === 'open' ? 'is-sched' : 'is-ok']} data-rep-status>
+                          {rep.status === 'open' ? 'открыто' : 'исправлено'}
+                        </span>
+                        <span class="adm-badge">{rep.kind}</span>
+                        <a href={rep.url} target="_blank" rel="noopener" class="rep-target">
+                          {rep.targetTitle}
+                        </a>
+                      </div>
+                      <p class="rep-msg">{rep.message}</p>
+                      {rep.context && <blockquote class="rep-quote mono">«{rep.context}»</blockquote>}
+                      <div class="mono muted rep-foot">
+                        <span>{rep.username ? `@${rep.username}` : 'гость'}</span>
+                        <span>·</span>
+                        <span>{fmtReportDate(rep.createdAt)}</span>
+                      </div>
+                    </div>
+                    <div class="rep-actions">
+                      <button
+                        type="button"
+                        class="btn xs"
+                        data-rep-action={rep.status === 'open' ? 'resolve' : 'reopen'}
+                        data-rep-btn
+                      >
+                        {rep.status === 'open' ? 'Исправлено' : 'Вернуть'}
+                      </button>
+                      <button type="button" class="btn xs danger" data-rep-action="delete" data-rep-del>
+                        Удалить
+                      </button>
+                    </div>
+                  </article>
+                ))}
+              </div>
+              <p class="muted" id="rep-filter-empty" hidden style="margin:0">
+                Открытых сообщений сейчас нет.
+              </p>
+            </>
+          ) : (
+            <p class="muted" style="margin:0">Сообщений об опечатках пока нет.</p>
+          )
+        }
+      </div>
+    </section>
+  </div>
+</Admin>
+
+<script>
+  const chart = document.getElementById('chart');
+  const tip = document.getElementById('tip');
+  if (chart && tip) {
+    chart.querySelectorAll<SVGGElement>('.bar').forEach((g) => {
+      g.addEventListener('mouseenter', () => {
+        tip.textContent = g.dataset.tip || '';
+        tip.hidden = false;
+        g.classList.add('on');
+      });
+      g.addEventListener('mousemove', (e) => {
+        const r = chart.getBoundingClientRect();
+        const x = Math.min(Math.max(0, e.clientX - r.left + 12), Math.max(0, r.width - tip.offsetWidth - 4));
+        tip.style.left = `${x}px`;
+        tip.style.top = `${Math.max(0, e.clientY - r.top - 36)}px`;
+      });
+      g.addEventListener('mouseleave', () => {
+        tip.hidden = true;
+        g.classList.remove('on');
+      });
+    });
+  }
+
+  const repChip = document.getElementById('open-reports-chip');
+  const repFilterEmpty = document.getElementById('rep-filter-empty');
+  const filterBtns = document.querySelectorAll<HTMLButtonElement>('[data-rep-filter]');
+  let repFilterMode = 'all';
+
+  const syncReportFilter = () => {
+    const rows = document.querySelectorAll<HTMLElement>('#admin-reports-list .rep-row');
+    let visible = 0;
+    let openN = 0;
+    rows.forEach((r) => {
+      const isOpen = !r.classList.contains('is-resolved');
+      if (isOpen) openN += 1;
+      const show = repFilterMode === 'all' || isOpen;
+      r.hidden = !show;
+      if (show) visible += 1;
+    });
+    if (repChip) {
+      repChip.textContent = `Открытых: ${openN}`;
+      repChip.classList.toggle('is-sched', openN > 0);
+    }
+    if (repFilterEmpty) {
+      repFilterEmpty.hidden = rows.length === 0 || visible > 0;
+    }
+  };
+
+  filterBtns.forEach((btn) => {
+    btn.addEventListener('click', () => {
+      repFilterMode = btn.dataset.repFilter || 'all';
+      filterBtns.forEach((b) => {
+        const on = b === btn;
+        b.classList.toggle('is-active', on);
+        b.setAttribute('aria-pressed', String(on));
+      });
+      syncReportFilter();
+    });
+  });
+
+  document.querySelectorAll<HTMLButtonElement>('#admin-reports-list [data-rep-action]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const row = btn.closest<HTMLElement>('[data-rep-id]');
+      const id = row?.dataset.repId;
+      const action = btn.dataset.repAction;
+      if (!row || !id || !action) return;
+      btn.disabled = true;
+      try {
+        const res = await fetch('/admin/api/reports', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ id, action }),
+        });
+        if (!res.ok) throw new Error(await res.text());
+        if (action === 'delete') {
+          row.remove();
+          (window as any).toast('Сообщение удалено');
+        } else {
+          const isRes = action === 'resolve';
+          row.classList.toggle('is-resolved', isRes);
+          row.dataset.repState = isRes ? 'resolved' : 'open';
+          const statusEl = row.querySelector('[data-rep-status]');
+          if (statusEl) {
+            statusEl.textContent = isRes ? 'исправлено' : 'открыто';
+            statusEl.classList.toggle('is-sched', !isRes);
+            statusEl.classList.toggle('is-ok', isRes);
+          }
+          const toggleBtn = row.querySelector<HTMLButtonElement>('[data-rep-btn]');
+          if (toggleBtn) {
+            toggleBtn.dataset.repAction = isRes ? 'reopen' : 'resolve';
+            toggleBtn.textContent = isRes ? 'Вернуть' : 'Исправлено';
+          }
+          (window as any).toast(isRes ? 'Отмечено как исправленное' : 'Возвращено в открытые');
+        }
+        syncReportFilter();
+      } catch (e) {
+        (window as any).toast(e instanceof Error ? e.message : 'Ошибка запроса', 'err');
+      } finally {
+        btn.disabled = false;
+      }
+    });
+  });
+
+  const admCosForm = document.getElementById('adm-cos-form') as HTMLFormElement | null;
+  const admCosMsg = document.getElementById('adm-cos-msg');
+  if (admCosForm) {
+    admCosForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const fd = new FormData(admCosForm);
+      const payload = {
+        username: String(fd.get('username') || '').trim(),
+        mode: String(fd.get('mode') || 'grant'),
+        ...(fd.get('frame') ? { frame: String(fd.get('frame')) } : {}),
+        ...(fd.get('title') ? { title: String(fd.get('title')) } : {}),
+        ...(fd.get('banner') ? { banner: String(fd.get('banner')) } : {}),
+      };
+      try {
+        const res = await fetch('/admin/api/cosmetics', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.error || 'Ошибка выдачи');
+        if (admCosMsg) {
+          admCosMsg.textContent = `Готово для @${data.username} ✓`;
+          admCosMsg.hidden = false;
+        }
+        (window as any).toast?.(`Косметика обновлена для @${data.username}`);
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Ошибка';
+        if (admCosMsg) {
+          admCosMsg.textContent = msg;
+          admCosMsg.hidden = false;
+        }
+        (window as any).toast?.(msg, 'err');
+      }
+    });
+  }
+</script>
+
+<style>
+  .adm-cos-form {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    align-items: center;
+  }
+
+  .adm-cos-form input,
+  .adm-cos-form select {
+    min-height: 38px;
+    padding: 0.35rem 0.6rem;
+    border: 1.5px solid var(--line);
+    background: var(--bg);
+    color: var(--fg);
+    font-family: var(--font-mono);
+    font-size: 0.84rem;
+  }
+  .adm-jump-row {
+    margin-bottom: 1.25rem;
+  }
+
+  .votes {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.8rem;
+  }
+
+  .votes span {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+  }
+
+  .like-c {
+    color: var(--accent-ink);
+  }
+
+  .chart {
+    position: relative;
+  }
+
+  .chart svg {
+    width: 100%;
+    height: auto;
+    display: block;
+  }
+
+  .grid {
+    stroke: var(--line);
+    stroke-opacity: 0.14;
+  }
+
+  .axis {
+    stroke: var(--line);
+    stroke-opacity: 0.5;
+  }
+
+  .tick {
+    font-size: 11px;
+    fill: var(--muted);
+    font-family: var(--font-body);
+  }
+
+  .hit {
+    fill: transparent;
+  }
+
+  .fill {
+    fill: var(--accent);
+  }
+
+  .bar.on .hit {
+    fill: var(--line);
+    fill-opacity: 0.06;
+  }
+
+  .bar.on .fill {
+    fill-opacity: 0.8;
+  }
+
+  .tip {
+    position: absolute;
+    pointer-events: none;
+    background: var(--panel);
+    border: var(--border-strong);
+    box-shadow: var(--shadow-sm);
+    padding: 0.25rem 0.55rem;
+    font-size: 0.84rem;
+    white-space: nowrap;
+  }
+
+  .table-view {
+    margin-top: 0.75rem;
+  }
+
+  .table-view summary {
+    cursor: pointer;
+    color: var(--muted);
+    font-size: 0.88rem;
+  }
+
+  .mbar {
+    display: inline-block;
+    width: calc(var(--w) * 0.6);
+    max-width: 60px;
+    height: 8px;
+    background: var(--accent);
+    margin-right: 0.45rem;
+    vertical-align: 1px;
+  }
+
+  .adm-users-body {
+    display: grid;
+    gap: 1rem;
+  }
+
+  .adm-lvl-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr));
+    gap: 0.65rem 1rem;
+  }
+
+  .adm-lvl-row {
+    display: grid;
+    gap: 0.3rem;
+    padding: 0.55rem 0.7rem;
+    background: var(--panel-2);
+    border: var(--border-subtle);
+  }
+
+  .adm-lvl-top {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 0.5rem;
+  }
+
+  .adm-lvl-bar {
+    height: 6px;
+    background: var(--panel);
+    border: 1px solid color-mix(in srgb, var(--line) 25%, transparent);
+    overflow: hidden;
+  }
+
+  .adm-lvl-bar span {
+    display: block;
+    height: 100%;
+    background: var(--accent-bg);
+  }
+
+  .rep-list {
+    display: grid;
+    gap: 0.75rem;
+  }
+
+  .rep-row {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 0.75rem 1rem;
+    padding: 0.8rem 0.95rem;
+    border: var(--border-default);
+    background: var(--panel-2);
+    flex-wrap: wrap;
+  }
+
+  .rep-row.is-resolved {
+    opacity: 0.7;
+    border-style: dashed;
+  }
+
+  .rep-row[hidden] {
+    display: none;
+  }
+
+  .rep-meta {
+    display: grid;
+    gap: 0.35rem;
+    flex: 1 1 280px;
+    min-width: 0;
+  }
+
+  .rep-head {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    flex-wrap: wrap;
+  }
+
+  .rep-target {
+    font-weight: 600;
+    text-decoration: none;
+    overflow-wrap: anywhere;
+  }
+
+  .rep-target:hover {
+    text-decoration: underline;
+    color: var(--accent-ink);
+  }
+
+  .rep-msg {
+    margin: 0;
+    font-size: 0.94rem;
+    line-height: 1.45;
+    overflow-wrap: anywhere;
+  }
+
+  .rep-quote {
+    margin: 0;
+    padding: 0.28rem 0.6rem;
+    border-left: 2px solid var(--accent-2);
+    color: var(--muted);
+    font-size: 0.8rem;
+    overflow-wrap: anywhere;
+  }
+
+  .rep-foot {
+    display: flex;
+    gap: 0.4rem;
+    font-size: 0.78rem;
+  }
+
+  .rep-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.45rem;
+    flex: none;
+  }
+</style>

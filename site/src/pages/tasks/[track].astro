@@ -1,0 +1,30 @@
+---
+import Base from '../../layouts/Base.astro';
+import DrillArena from '../../components/DrillArena.astro';
+import { getDrillTrack } from '../../lib/drills';
+import { USER_SESSION_COOKIE, getUserBySession } from '../../lib/user-auth';
+
+Astro.response.headers.set('Cache-Control', 'no-store');
+
+const trackSlug = String(Astro.params.track ?? '').trim().toLowerCase();
+const track = getDrillTrack(trackSlug);
+if (!track) {
+  Astro.response.status = 404;
+  return Astro.rewrite('/404');
+}
+
+const user = getUserBySession(Astro.cookies.get(USER_SESSION_COOKIE)?.value);
+const allTasksProgress = user?.progress.tasks ?? {};
+const trackTaskIds = new Set(track.tasks.map((t) => t.id));
+const initialTasks = Object.fromEntries(
+  Object.entries(allTasksProgress).filter(([id]) => trackTaskIds.has(id)),
+);
+---
+
+<Base
+  title={`${track.title} — Тренажёр — simplicity.pt`}
+  description={track.subtitle}
+  section="tasks"
+>
+  <DrillArena track={track} initialTasks={initialTasks} isLoggedIn={Boolean(user)} />
+</Base>

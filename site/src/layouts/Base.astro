@@ -1,0 +1,2486 @@
+---
+import Fonts from '../components/Fonts.astro';
+import '../styles/global.css';
+import '../styles/cosmetics.css';
+import { SITES, LINKS } from '../lib/site';
+import { buildDefaultGraph, serializeJsonLd } from '../lib/seo';
+import PixelIcon from '../components/PixelIcon.astro';
+import AvatarFrame from '../components/AvatarFrame.astro';
+import CookieBar from '../components/CookieBar.astro';
+import { USER_SESSION_COOKIE, computeStreak, getSocialGraphForUser, getUserBySession } from '../lib/user-auth';
+import { getCourses, getLesson } from '../lib/content';
+import {
+  USER_LEVEL_RANKS,
+  XP_PER_PRESTIGE_LEVEL,
+  computeTopicMastery,
+  computeUserXp,
+  isNumpy100TaskId,
+  isPandas100TaskId,
+} from '../lib/task-bank';
+import { TASKS_PYTHON_DA } from '../lib/tasks/python-da';
+import {
+  computeCosmeticUnlocks,
+  hasNightOwlSolve,
+  resolveActiveCosmetics,
+  type AvatarFrameId,
+} from '../lib/profile-cosmetics';
+import {
+  CLIENT_THEME_MAP,
+  getThemeMeta,
+  isValidThemeId,
+  isValidThemePreference,
+  type ThemePreference,
+} from '../lib/themes';
+
+interface Props {
+  title?: string;
+  description?: string;
+  section?: 'home' | 'courses' | 'tasks' | 'competitions' | 'iaio' | 'cabinet';
+  type?: 'website' | 'article' | 'profile';
+  image?: string;
+  publishedTime?: string;
+  modifiedTime?: string;
+  noindex?: boolean;
+  jsonLd?: Record<string, unknown>;
+}
+
+const { site, origins } = Astro.locals;
+const S = SITES[site];
+const school = site === 'school';
+const {
+  title,
+  description = S.description,
+  section,
+  type = 'website',
+  image,
+  publishedTime,
+  modifiedTime,
+  noindex = false,
+  jsonLd,
+} = Astro.props;
+const fullTitle = title ? `${title} — ${S.name}` : `${S.name} — ${S.tagline}`;
+const canonical = new URL(Astro.url.pathname, S.url).href;
+const cleanPath = Astro.url.pathname.replace(/^\/+|\/+$/g, '');
+const defaultOgPath =
+  Astro.response.status === 404 ? '/bot-avatar.png' : `/og/${cleanPath || 'home'}.png`;
+const ogImage = new URL(image ?? defaultOgPath, S.url).href;
+const isPngOg = /\.png(?:$|\?)/i.test(ogImage);
+const structuredData = jsonLd ?? buildDefaultGraph(site);
+const year = new Date().getFullYear();
+const navUser = Astro.locals.user;
+const navUsername = navUser
+  ? navUser.username.length > 14
+    ? `${navUser.username.slice(0, 13)}…`
+    : navUser.username
+  : '';
+const navInitial = navUser
+  ? Array.from((navUser.displayName || navUser.username || '?').trim())[0]?.toUpperCase() || '?'
+  : '?';
+
+const fullNavUser = school && navUser ? getUserBySession(Astro.cookies.get(USER_SESSION_COOKIE)?.value) : null;
+if (fullNavUser) {
+  Astro.response.headers.set('Cache-Control', 'private, no-store');
+}
+
+let hydrateLastObj: Record<string, unknown> | null = null;
+if (fullNavUser?.progress.lastLesson) {
+  const parts = fullNavUser.progress.lastLesson.split('/');
+  if (parts.length === 2) {
+    try {
+      const l = await getLesson(parts[0], parts[1], { drafts: Astro.locals.isAdmin });
+      if (l) {
+        hydrateLastObj = {
+          key: fullNavUser.progress.lastLesson,
+          href: `/courses/${l.course}/${l.slug}`,
+          label: l.label,
+          title: l.plain,
+          ...(l.next && !l.next.scheduled
+            ? {
+                next: {
+                  href: `/courses/${l.next.course}/${l.next.slug}`,
+                  label: l.next.label,
+                  title: l.next.plain,
+                },
+              }
+            : {}),
+        };
+      }
+    } catch {}
+  }
+}
+
+let hydrateDoneLessons = 0;
+for (const v of Object.values(fullNavUser?.progress.lessons ?? {})) {
+  if (v?.read) hydrateDoneLessons += 1;
+}
+let hydrateSolvedTasks = 0;
+let hydrateSolvedDrills = 0;
+let hydrateSolvedNumpy100 = 0;
+let hydrateSolvedPandas100 = 0;
+for (const [tid, t] of Object.entries(fullNavUser?.progress.tasks ?? {})) {
+  if (!t?.solved) continue;
+  if (isNumpy100TaskId(tid)) hydrateSolvedNumpy100 += 1;
+  if (isPandas100TaskId(tid)) hydrateSolvedPandas100 += 1;
+  if (/^(?:np|pd)100-/i.test(tid)) {
+    hydrateSolvedDrills += 1;
+  } else {
+    hydrateSolvedTasks += 1;
+  }
+}
+let hydrateQuizRight = 0;
+for (const q of Object.values(fullNavUser?.progress.quizzes ?? {})) {
+  for (const a of Object.values(q?.answers ?? {})) {
+    if (a?.done && a?.ok) hydrateQuizRight += 1;
+  }
+}
+
+const navXpSummary = computeUserXp(hydrateDoneLessons, hydrateSolvedTasks, hydrateQuizRight, hydrateSolvedDrills);
+
+const hydrateData = fullNavUser
+  ? {
+      lessons: fullNavUser.progress.lessons,
+      quizzes: fullNavUser.progress.quizzes,
+      tasks: fullNavUser.progress.tasks,
+      lastObj: hydrateLastObj,
+      xp: navXpSummary.xp,
+    }
+  : null;
+
+let navActiveFrame: AvatarFrameId = 'none';
+if (fullNavUser) {
+  const selFrame = fullNavUser.cosmetics?.frame;
+  let publishedCountForFrame = 0;
+  let mathAllSolved = false;
+  let treesDlAllSolved = false;
+  let olympAllSolved = false;
+  let mutualFriends = 0;
+
+  const needCoursesForFrame =
+    (selFrame === 'pixel-crown' && navXpSummary.level < 5) ||
+    selFrame === 'quantum-orb' ||
+    selFrame === 'catboost-frost' ||
+    selFrame === 'olymp-laurel';
+
+  if (needCoursesForFrame) {
+    try {
+      const courses = await getCourses({ drafts: Astro.locals.isAdmin });
+      const pubKeys = new Set<string>();
+      for (const c of courses) {
+        for (const l of c.lessons) {
+          if (!l.scheduled) {
+            publishedCountForFrame += 1;
+            pubKeys.add(`${c.slug}/${l.slug}`);
+          }
+        }
+      }
+      if (selFrame === 'quantum-orb' || selFrame === 'catboost-frost' || selFrame === 'olymp-laurel') {
+        const mastery = computeTopicMastery(fullNavUser.progress, pubKeys);
+        const topicSolved = (id: string) => {
+          const m = mastery.find((x) => x.topic.id === id);
+          return Boolean(m && m.tasksTotal > 0 && m.tasksSolved >= m.tasksTotal);
+        };
+        mathAllSolved = topicSolved('linalg') && topicSolved('calculus');
+        treesDlAllSolved = topicSolved('trees-dl');
+        olympAllSolved = topicSolved('olymp');
+      }
+    } catch {}
+  }
+
+  const solvedPythonDaAll =
+    selFrame === 'zero-leak' &&
+    TASKS_PYTHON_DA.length > 0 &&
+    TASKS_PYTHON_DA.every((t) => Boolean(fullNavUser.progress.tasks?.[t.id]?.solved));
+
+  if (selFrame === 'friend-pulse') {
+    mutualFriends = getSocialGraphForUser(fullNavUser.id).mutualIds.size;
+  }
+
+  const navUnlocks = computeCosmeticUnlocks({
+    isCreator: false,
+    level: navXpSummary.level,
+    doneLessons: hydrateDoneLessons,
+    publishedLessons: publishedCountForFrame,
+    solvedBank: hydrateSolvedTasks,
+    solvedDrills: hydrateSolvedDrills,
+    solvedNumpy100: hydrateSolvedNumpy100,
+    solvedPandas100: hydrateSolvedPandas100,
+    solvedPythonDaAll,
+    mathAllSolved,
+    treesDlAllSolved,
+    olympAllSolved,
+    mutualFriends,
+    nightOwlSolved: hasNightOwlSolve(fullNavUser.progress.tasks),
+    bestStreak: computeStreak(fullNavUser.progress.activityDays ?? []).best,
+    kaggleVerified: Boolean(fullNavUser.kaggle?.verified),
+    grantedFrames: fullNavUser.cosmetics?.grantedFrames,
+    grantedTitles: fullNavUser.cosmetics?.grantedTitles,
+    grantedBanners: fullNavUser.cosmetics?.grantedBanners,
+  });
+  navActiveFrame = resolveActiveCosmetics(fullNavUser.username, fullNavUser.cosmetics, navUnlocks).frame;
+}
+
+const xpRankThresholds = USER_LEVEL_RANKS.map((r) => ({
+  level: r.level,
+  minXp: r.minXp,
+  rank: r.rank,
+  img: r.img,
+}));
+const xpPrestigeStep = XP_PER_PRESTIGE_LEVEL;
+
+const userThemePref: ThemePreference | null = isValidThemePreference(navUser?.theme)
+  ? navUser.theme
+  : null;
+const ssrTheme = userThemePref && isValidThemeId(userThemePref) ? userThemePref : undefined;
+const ssrMeta = ssrTheme ? getThemeMeta(ssrTheme) : null;
+const ssrScheme = ssrMeta?.scheme;
+const ssrThemeColor = ssrMeta?.themeColor ?? '#f3f0e8';
+const ssrColorSchemeMeta = ssrScheme ?? 'light dark';
+---
+
+<!doctype html>
+<html lang="ru" data-theme={ssrTheme} data-scheme={ssrScheme} data-theme-pref={userThemePref ?? undefined}>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content={ssrColorSchemeMeta} />
+    <Fonts />
+    <title>{fullTitle}</title>
+    <meta name="description" content={description} />
+    <meta
+      name="robots"
+      content={noindex ? 'noindex, nofollow' : 'index, follow, max-image-preview:large, max-snippet:-1'}
+    />
+    <link rel="canonical" href={canonical} />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <meta property="og:type" content={type} />
+    <meta property="og:title" content={title ?? S.name} />
+    <meta property="og:site_name" content={S.name} />
+    <meta property="og:description" content={description} />
+    <meta property="og:url" content={canonical} />
+    <meta property="og:image" content={ogImage} />
+    {isPngOg && <meta property="og:image:type" content="image/png" />}
+    {isPngOg && <meta property="og:image:width" content="1200" />}
+    {isPngOg && <meta property="og:image:height" content="630" />}
+    <meta property="og:locale" content="ru_RU" />
+    {publishedTime && <meta property="article:published_time" content={publishedTime} />}
+    {modifiedTime && <meta property="article:modified_time" content={modifiedTime} />}
+    {type === 'article' && <meta property="article:author" content="simplicity.pt" />}
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content={title ?? S.name} />
+    <meta name="twitter:description" content={description} />
+    <meta name="twitter:image" content={ogImage} />
+    <meta name="theme-color" content={ssrThemeColor} />
+    {!noindex && <script type="application/ld+json" set:html={serializeJsonLd(structuredData)} />}
+    <slot name="head" />
+    <script is:inline define:vars={{ userThemePref, themeMap: CLIENT_THEME_MAP }}>
+      (() => {
+        const LS_KEY = 'theme';
+        const isPref = (v) => v === 'system' || Boolean(v && themeMap[v]);
+        let stored = null;
+        try {
+          const raw = localStorage.getItem(LS_KEY);
+          if (isPref(raw)) stored = raw;
+        } catch {}
+        const pref = isPref(userThemePref) ? userThemePref : (stored ?? 'system');
+        if (isPref(userThemePref)) {
+          try {
+            localStorage.setItem(LS_KEY, pref);
+          } catch {}
+        }
+        const resolved =
+          pref === 'system'
+            ? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')
+            : pref;
+        const meta = themeMap[resolved] || themeMap.light;
+        const root = document.documentElement;
+        root.dataset.theme = resolved;
+        root.dataset.scheme = meta.scheme;
+        root.dataset.themePref = pref;
+        const csMeta = document.querySelector('meta[name="color-scheme"]');
+        if (csMeta) csMeta.setAttribute('content', pref === 'system' ? 'light dark' : meta.scheme);
+        const tcMeta = document.querySelector('meta[name="theme-color"]');
+        if (tcMeta) tcMeta.setAttribute('content', meta.themeColor);
+      })();
+    </script>
+  </head>
+  <body class="has-mob-nav" data-user-auth={Astro.locals.user ? '1' : undefined}>
+    {
+      school && (
+        <script
+          is:inline
+          define:vars={{ hydrateData, xpRankThresholds, xpPrestigeStep }}
+        >
+          (() => {
+            if (hydrateData) {
+              try {
+                for (const [lk, entry] of Object.entries(hydrateData.lessons || {})) {
+                  if (entry?.read) localStorage.setItem(`read:${lk}`, '1');
+                  const prevProg = Number(localStorage.getItem(`prog:${lk}`) || '0');
+                  if (typeof entry?.progress === 'number' && entry.progress > prevProg) {
+                    localStorage.setItem(`prog:${lk}`, String(entry.progress));
+                  }
+                  if (typeof entry?.pos === 'number' && !localStorage.getItem(`pos:${lk}`)) {
+                    localStorage.setItem(`pos:${lk}`, String(entry.pos));
+                  }
+                }
+                if (hydrateData.lastObj && !localStorage.getItem('last')) {
+                  localStorage.setItem('last', JSON.stringify(hydrateData.lastObj));
+                }
+                for (const [qk, entry] of Object.entries(hydrateData.quizzes || {})) {
+                  const parts = qk.split('/');
+                  if (parts.length !== 3) continue;
+                  const lsKey = `quiz:/courses/${parts[0]}/${parts[1]}:${parts[2]}`;
+                  let localAns = {};
+                  try {
+                    const rawQ = localStorage.getItem(lsKey);
+                    if (rawQ) {
+                      const p = JSON.parse(rawQ);
+                      if (p && typeof p.answers === 'object' && p.answers) localAns = p.answers;
+                    }
+                  } catch {}
+                  const mergedAns = { ...localAns };
+                  for (const [idx, ans] of Object.entries(entry?.answers || {})) {
+                    const loc = mergedAns[idx];
+                    if (!loc || (!loc.done && ans?.done) || (ans?.ok && !loc.ok)) {
+                      mergedAns[idx] = ans;
+                    }
+                  }
+                  if (Object.keys(mergedAns).length > 0) {
+                    localStorage.setItem(lsKey, JSON.stringify({ answers: mergedAns }));
+                  }
+                }
+                if (hydrateData.tasks && typeof hydrateData.tasks === 'object') {
+                  let localTasks = {};
+                  try {
+                    const rawTb = localStorage.getItem('sp_task_bank_v1');
+                    if (rawTb) {
+                      const ptb = JSON.parse(rawTb);
+                      if (ptb && typeof ptb.tasks === 'object' && ptb.tasks) localTasks = ptb.tasks;
+                    }
+                  } catch {}
+                  const mergedTasks = { ...localTasks };
+                  for (const [tid, srv] of Object.entries(hydrateData.tasks)) {
+                    const loc = mergedTasks[tid];
+                    if (!loc) {
+                      mergedTasks[tid] = srv;
+                    } else {
+                      const solved = Boolean(srv?.solved || loc?.solved);
+                      const attempts = Math.max(srv?.attempts || 0, loc?.attempts || 0);
+                      const bookmarked = Boolean(srv?.bookmarked || loc?.bookmarked);
+                      const locNewer = Boolean(loc?.updatedAt && (!srv?.updatedAt || loc.updatedAt > srv.updatedAt));
+                      const src = (loc?.solved && !srv?.solved) || (!(srv?.solved && !loc?.solved) && locNewer) ? loc : srv;
+                      mergedTasks[tid] = {
+                        attempts,
+                        ...(solved ? { solved: true } : {}),
+                        ...(typeof src?.lastOk === 'boolean' ? { lastOk: src.lastOk } : {}),
+                        ...(typeof src?.chosen === 'number' ? { chosen: src.chosen } : {}),
+                        ...(typeof src?.text === 'string' ? { text: src.text } : {}),
+                        ...(typeof src?.code === 'string' ? { code: src.code } : {}),
+                        ...(bookmarked ? { bookmarked: true } : {}),
+                        ...(srv?.solvedAt || loc?.solvedAt ? { solvedAt: srv?.solvedAt || loc?.solvedAt } : {}),
+                        ...(srv?.updatedAt || loc?.updatedAt ? { updatedAt: srv?.updatedAt || loc?.updatedAt } : {}),
+                      };
+                    }
+                  }
+                  localStorage.setItem('sp_task_bank_v1', JSON.stringify({ tasks: mergedTasks }));
+                }
+              } catch {}
+            }
+
+            let curXp = typeof hydrateData?.xp === 'number' ? hydrateData.xp : null;
+            const computeLocalXp = () => {
+              let doneL = 0;
+              let doneT = 0;
+              let doneD = 0;
+              let doneQ = 0;
+              try {
+                for (let i = 0; i < localStorage.length; i++) {
+                  const k = localStorage.key(i);
+                  if (!k) continue;
+                  if (k.startsWith('read:') && localStorage.getItem(k) === '1') doneL += 1;
+                  else if (k.startsWith('quiz:')) {
+                    const q = JSON.parse(localStorage.getItem(k) || '{}');
+                    for (const a of Object.values(q?.answers || {})) {
+                      if (a?.done && a?.ok) doneQ += 1;
+                    }
+                  } else if (k === 'sp_task_bank_v1') {
+                    const tb = JSON.parse(localStorage.getItem(k) || '{}');
+                    for (const [tid, t] of Object.entries(tb?.tasks || {})) {
+                      if (!t?.solved) continue;
+                      if (/^(?:np|pd)100-/i.test(tid)) doneD += 1;
+                      else doneT += 1;
+                    }
+                  }
+                }
+              } catch {}
+              return doneL * 20 + doneT * 15 + doneQ * 5 + doneD * 5;
+            };
+
+            const levelForXp = (xpVal) => {
+              const ranks = Array.isArray(xpRankThresholds) ? xpRankThresholds : [];
+              const maxR = ranks[ranks.length - 1] || { level: 6, minXp: 2600, rank: 'Магистр лапок', img: '/ranks/lvl-6.png' };
+              if (xpVal >= maxR.minXp) {
+                return {
+                  level: ranks.length + Math.floor((xpVal - maxR.minXp) / (xpPrestigeStep || 500)),
+                  rank: maxR.rank,
+                  img: maxR.img,
+                };
+              }
+              for (let i = ranks.length - 1; i >= 0; i--) {
+                if (xpVal >= ranks[i].minXp) return ranks[i];
+              }
+              return ranks[0] || { level: 1, minXp: 0, rank: 'Стажёр', img: '/ranks/lvl-1.png' };
+            };
+
+            const pushToast = (node, ms) => {
+              const stack = document.getElementById('sp-toast-stack');
+              if (!stack) return;
+              while (stack.children.length >= 3 && stack.firstElementChild) {
+                stack.firstElementChild.remove();
+              }
+              node.style.setProperty('--sp-toast-ms', `${ms}ms`);
+              stack.append(node);
+              window.setTimeout(() => {
+                node.classList.add('is-leaving');
+                window.setTimeout(() => node.remove(), 340);
+              }, ms);
+            };
+
+            window.__spShiftXp = (delta) => {
+              if (curXp === null) curXp = computeLocalXp();
+              curXp = Math.max(0, curXp + Number(delta || 0));
+            };
+
+            window.__spNotifyXp = ({ delta = 0, label = '' } = {}) => {
+              const d = Number(delta || 0);
+              if (!Number.isFinite(d) || d <= 0) return;
+              if (curXp === null) curXp = Math.max(0, computeLocalXp() - d);
+              const before = levelForXp(curXp);
+              curXp += d;
+              const after = levelForXp(curXp);
+
+              const t = document.createElement('div');
+              t.className = 'sp-toast';
+              const dSpan = document.createElement('span');
+              dSpan.className = 'sp-toast-delta';
+              dSpan.textContent = `+${d} XP`;
+              const lSpan = document.createElement('span');
+              lSpan.textContent = label || 'Опыт начислен';
+              t.append(dSpan, lSpan);
+              pushToast(t, 3400);
+
+              if (after.level > before.level) {
+                const lt = document.createElement('a');
+                lt.href = '/cabinet';
+                lt.className = 'sp-toast is-levelup';
+                const img = document.createElement('img');
+                img.src = after.img || '/ranks/lvl-1.png';
+                img.alt = '';
+                img.width = 28;
+                img.height = 28;
+                img.className = 'sp-toast-rank-img';
+                const msg = document.createElement('span');
+                msg.textContent = `★ Новый уровень: Ур. ${after.level} · ${after.rank}`;
+                lt.append(img, msg);
+                pushToast(lt, 4800);
+              }
+            };
+          })();
+        </script>
+      )
+    }
+    <a class="skip" href="#main">К содержимому</a>
+    <header class="top">
+      <div class="wrap">
+        <a class="logo" href="/" aria-label="На главную">
+          <PixelIcon name="star" size={20} class="star" /><span>{S.name}</span><span class="cursor" aria-hidden="true"></span>
+        </a>
+        <nav class="nav" aria-label="Основное меню">
+          <a href={`/courses`} aria-current={section === 'courses' ? 'page' : undefined}>курсы</a>
+          <a href={`/tasks`} aria-current={section === 'tasks' ? 'page' : undefined}>задачи</a>
+          <a href={`/competitions`} aria-current={section === 'competitions' ? 'page' : undefined}>соревнования</a>
+          {
+            school && (
+              <a
+                href="/cabinet"
+                class:list={['nav-cabinet', { 'has-user': Boolean(navUser) }]}
+                aria-current={section === 'cabinet' ? 'page' : undefined}
+                title={navUser ? `Личный кабинет: ${navUser.displayName}` : 'Личный кабинет'}
+              >
+                {navUser ? (
+                  <>
+                    <AvatarFrame
+                      frame={navActiveFrame}
+                      size="xs"
+                      avatarUrl={navUser.avatarUrl || ''}
+                      initial={navInitial}
+                      imgClass="nav-av"
+                      fbClass="nav-av-fb"
+                      wrapClass="nav-av-wrap nav-af-wrap"
+                    />
+                    <span class="nav-cab-name">{navUsername}</span>
+                  </>
+                ) : (
+                  <>
+                    <PixelIcon name="user" size={15} class="nav-guest-ico" />
+                    <span class="nav-cab-name">кабинет</span>
+                  </>
+                )}
+              </a>
+            )
+          }
+          <button
+            class="icon-btn nav-theme-btn"
+            id="sp-theme-toggle"
+            type="button"
+            aria-label="Переключить тему оформления"
+            title="Сменить тему"
+            aria-pressed="false"
+          >
+            <span class="theme-ico theme-ico-moon" aria-hidden="true">
+              <PixelIcon name="moon" size={18} />
+            </span>
+            <span class="theme-ico theme-ico-sun" aria-hidden="true">
+              <PixelIcon name="sun" size={18} />
+            </span>
+          </button>
+          {
+            school && (
+              <button
+                class="icon-btn nav-search-btn"
+                id="sp-search-btn"
+                type="button"
+                aria-label="Поиск по сайту (Ctrl+K)"
+                title="Поиск (Ctrl+K)"
+              >
+                <PixelIcon name="search" size={18} />
+              </button>
+            )
+          }
+        </nav>
+      </div>
+    </header>
+
+    <main id="main">
+      <slot />
+    </main>
+
+    <footer class="statusbar">
+      <div class:list={['wrap', { 'school-footer': school }]}>
+        <div class="statusbar-meta">
+          <span class="muted">
+            © {year} simplicity.pt
+          </span>
+          <span class="statusbar-sep muted" aria-hidden="true">·</span>
+          <a class="privacy-link" href={`${origins.school}/privacy`}>Конфиденциальность</a>
+        </div>
+        <a class="b88 ink" href={LINKS.channel} target="_blank" rel="noopener">telegram<br />simplicity</a>
+      </div>
+    </footer>
+
+    <nav class="mob-nav" id="sp-mob-nav" aria-label="Мобильная навигация">
+      <a href="/" class="mob-nav-item" aria-current={section === 'home' ? 'page' : undefined}>
+        <span class="mob-nav-ico" aria-hidden="true">
+          <PixelIcon name="home" size={20} />
+        </span>
+        <span class="mob-nav-lbl">Главная</span>
+      </a>
+      <a href={`/courses`} class="mob-nav-item" aria-current={section === 'courses' ? 'page' : undefined}>
+        <span class="mob-nav-ico" aria-hidden="true">
+          <PixelIcon name="book" size={20} />
+        </span>
+        <span class="mob-nav-lbl">Курсы</span>
+      </a>
+      <a href={`/tasks`} class="mob-nav-item" aria-current={section === 'tasks' ? 'page' : undefined}>
+        <span class="mob-nav-ico" aria-hidden="true">
+          <PixelIcon name="tasks" size={20} />
+        </span>
+        <span class="mob-nav-lbl">Задачи</span>
+      </a>
+      <a href={`/competitions`} class="mob-nav-item" aria-current={section === 'competitions' ? 'page' : undefined}>
+        <span class="mob-nav-ico" aria-hidden="true">
+          <PixelIcon name="trophy" size={20} />
+        </span>
+        <span class="mob-nav-lbl">Турниры</span>
+      </a>
+      {school && (
+        <a
+          href="/cabinet"
+          class:list={['mob-nav-item', { 'has-user': Boolean(navUser) }]}
+          aria-current={section === 'cabinet' ? 'page' : undefined}
+        >
+          <span class="mob-nav-ico" aria-hidden="true">
+            {navUser ? (
+              <AvatarFrame
+                frame={navActiveFrame}
+                size="xs"
+                avatarUrl={navUser.avatarUrl || ''}
+                initial={navInitial}
+                imgClass="nav-av mob-nav-av"
+                fbClass="nav-av-fb mob-nav-av-fb"
+                wrapClass="mob-nav-av-wrap nav-af-wrap"
+              />
+            ) : (
+              <PixelIcon name="user" size={20} />
+            )}
+          </span>
+          <span class="mob-nav-lbl">{navUser ? 'Кабинет' : 'Войти'}</span>
+        </a>
+      )}
+    </nav>
+
+    {school && <div id="sp-toast-stack" class="sp-toast-stack" aria-live="polite" aria-atomic="false"></div>}
+    {
+      school && (
+        <dialog id="sp-search-dialog" class="sp-search-dialog" closedby="any">
+          <div class="win sp-dlg-win">
+            <div class="win-bar">
+              <span class="win-title">search.exe</span>
+              <button
+                type="button"
+                class="sp-dlg-close"
+                id="sp-search-close"
+                aria-label="Закрыть поиск"
+                title="Закрыть (Esc)"
+              >
+                <PixelIcon name="close" size={12} />
+              </button>
+            </div>
+            <div class="win-body sp-search-body">
+              <div class="sp-search-input-row">
+                <PixelIcon name="search" size={16} class="sp-search-ico" />
+                <input
+                  id="sp-search-input"
+                  type="search"
+                  class="sp-search-input"
+                  placeholder="Уроки, термины, задачи…"
+                  aria-label="Поисковый запрос"
+                  autocomplete="off"
+                  spellcheck="false"
+                />
+              </div>
+
+              <div class="sp-search-tabs" id="sp-search-tabs" role="tablist" aria-label="Категории поиска">
+                <button type="button" class="sp-search-tab is-active mono" data-kind="all" role="tab" aria-selected="true">
+                  Всё
+                </button>
+                <button type="button" class="sp-search-tab mono" data-kind="lesson" role="tab" aria-selected="false">
+                  Уроки
+                </button>
+                <button type="button" class="sp-search-tab mono" data-kind="term" role="tab" aria-selected="false">
+                  Термины
+                </button>
+                <button type="button" class="sp-search-tab mono" data-kind="task" role="tab" aria-selected="false">
+                  Задачи
+                </button>
+                <button type="button" class="sp-search-tab mono" data-kind="skill" role="tab" aria-selected="false">
+                  Навыки
+                </button>
+              </div>
+
+              <div class="sp-search-results" id="sp-search-results" role="listbox" aria-label="Результаты поиска"></div>
+
+              <div class="sp-search-foot mono muted">
+                <span class="sp-search-kbd-hint">↑↓ выбор · Enter перейти · Esc закрыть</span>
+                <span id="sp-search-count"></span>
+              </div>
+            </div>
+          </div>
+        </dialog>
+
+        <dialog id="sp-report-dialog" class="sp-report-dialog" closedby="any">
+          <div class="win sp-dlg-win">
+            <div class="win-bar">
+              <span class="win-title">typo_report.exe</span>
+              <button
+                type="button"
+                class="sp-dlg-close"
+                id="sp-report-close"
+                aria-label="Закрыть окно"
+                title="Закрыть (Esc)"
+              >
+                <PixelIcon name="close" size={12} />
+              </button>
+            </div>
+            <form class="win-body sp-report-body" id="sp-report-form">
+              <div class="sp-report-target-row">
+                <span class="chip mono" id="sp-report-kind">страница</span>
+                <span class="sp-report-target" id="sp-report-target"></span>
+              </div>
+              <blockquote class="sp-report-quote mono" id="sp-report-quote" hidden></blockquote>
+              <label class="sp-report-field">
+                <span class="mono muted">Что поправить</span>
+                <textarea
+                  id="sp-report-msg"
+                  rows="4"
+                  minlength="5"
+                  maxlength="500"
+                  required
+                  placeholder="Что именно не так (опечатка, формула, условие)…"
+                ></textarea>
+              </label>
+              <p class="sp-report-status mono" id="sp-report-status" role="status" hidden></p>
+              <div class="sp-report-actions">
+                <button type="button" class="btn btn-xs" id="sp-report-cancel" autofocus>
+                  Отмена
+                </button>
+                <button type="submit" class="btn btn-xs sp-report-send" id="sp-report-submit">
+                  Отправить
+                </button>
+              </div>
+            </form>
+          </div>
+        </dialog>
+      )
+    }
+
+    <dialog id="sp-media-dialog" class="sp-media-dialog" closedby="any" aria-label="Увеличенный просмотр">
+      <div class="win sp-dlg-win sp-media-win">
+        <div class="win-bar sp-media-bar">
+          <span class="win-title" id="sp-media-title">media_view.exe</span>
+          <div class="sp-media-tools">
+            <button
+              type="button"
+              class="sp-media-tool mono"
+              id="sp-media-zoom-out"
+              aria-label="Уменьшить масштаб"
+              title="Уменьшить (-)"
+            >
+              −
+            </button>
+            <button
+              type="button"
+              class="sp-media-tool sp-media-scale mono"
+              id="sp-media-zoom-reset"
+              aria-label="Сбросить масштаб до 100%"
+              title="Сбросить масштаб (0)"
+            >
+              100%
+            </button>
+            <button
+              type="button"
+              class="sp-media-tool mono"
+              id="sp-media-zoom-in"
+              aria-label="Увеличить масштаб"
+              title="Увеличить (+)"
+            >
+              +
+            </button>
+            <button
+              type="button"
+              class="sp-dlg-close"
+              id="sp-media-close"
+              aria-label="Закрыть просмотр"
+              title="Закрыть (Esc)"
+            >
+              <PixelIcon name="close" size={12} />
+            </button>
+          </div>
+        </div>
+        <div class="win-body sp-media-body">
+          <div class="sp-media-viewport" id="sp-media-viewport">
+            <div class="sp-media-stage" id="sp-media-stage"></div>
+          </div>
+          <div class="sp-media-foot" id="sp-media-foot" hidden>
+            <div class="sp-media-legend" id="sp-media-legend" hidden></div>
+            <p class="sp-media-caption" id="sp-media-caption" hidden></p>
+          </div>
+        </div>
+      </div>
+    </dialog>
+
+    {school && <CookieBar />}
+
+    <style is:global>
+      .nav-search-btn,
+      .nav-theme-btn {
+        display: grid;
+        place-items: center;
+        padding: 0;
+        width: 2.35rem;
+        height: 2.35rem;
+        flex: none;
+        position: relative;
+      }
+
+      .nav-theme-btn .theme-ico {
+        grid-area: 1 / 1;
+        display: grid;
+        place-items: center;
+        transition:
+          opacity var(--dur-fast) var(--ease-standard),
+          transform var(--dur-base) var(--ease-spring);
+      }
+
+      :root:not([data-scheme='dark']) .nav-theme-btn .theme-ico-moon {
+        opacity: 1;
+        transform: scale(1) rotate(0deg);
+      }
+      :root:not([data-scheme='dark']) .nav-theme-btn .theme-ico-sun {
+        opacity: 0;
+        transform: scale(0.72) rotate(-28deg);
+        pointer-events: none;
+      }
+
+      :root[data-scheme='dark'] .nav-theme-btn .theme-ico-sun {
+        opacity: 1;
+        transform: scale(1) rotate(0deg);
+      }
+      :root[data-scheme='dark'] .nav-theme-btn .theme-ico-moon {
+        opacity: 0;
+        transform: scale(0.72) rotate(28deg);
+        pointer-events: none;
+      }
+
+      .sp-search-dialog,
+      .sp-report-dialog,
+      .sp-media-dialog {
+        opacity: 0;
+        transform: translateY(10px) scale(0.985);
+        transition-property: opacity, transform, display, overlay;
+        transition-duration: var(--dur-fast);
+        transition-timing-function: var(--ease-exit);
+        transition-behavior: allow-discrete;
+      }
+
+      .sp-search-dialog[open],
+      .sp-report-dialog[open],
+      .sp-media-dialog[open] {
+        opacity: 1;
+        transform: translateY(0) scale(1);
+        transition-duration: var(--dur-base);
+        transition-timing-function: var(--ease-enter);
+      }
+
+      @starting-style {
+        .sp-search-dialog[open],
+        .sp-report-dialog[open],
+        .sp-media-dialog[open] {
+          opacity: 0;
+          transform: translateY(10px) scale(0.985);
+        }
+      }
+
+      .sp-search-dialog[data-closing],
+      .sp-report-dialog[data-closing],
+      .sp-media-dialog[data-closing] {
+        opacity: 0;
+        transform: translateY(10px) scale(0.985);
+        transition-duration: var(--dur-fast);
+        transition-timing-function: var(--ease-exit);
+      }
+
+      .sp-search-dialog::backdrop,
+      .sp-report-dialog::backdrop,
+      .sp-media-dialog::backdrop {
+        background: var(--backdrop);
+        backdrop-filter: blur(4px);
+        overscroll-behavior: contain;
+        opacity: 0;
+        transition-property: opacity, display, overlay;
+        transition-duration: var(--dur-fast);
+        transition-timing-function: var(--ease-exit);
+        transition-behavior: allow-discrete;
+      }
+
+      .sp-search-dialog[open]::backdrop,
+      .sp-report-dialog[open]::backdrop,
+      .sp-media-dialog[open]::backdrop {
+        opacity: 1;
+        transition-duration: var(--dur-base);
+        transition-timing-function: var(--ease-enter);
+      }
+
+      @starting-style {
+        .sp-search-dialog[open]::backdrop,
+        .sp-report-dialog[open]::backdrop,
+        .sp-media-dialog[open]::backdrop {
+          opacity: 0;
+        }
+      }
+
+      .sp-search-dialog[data-closing]::backdrop,
+      .sp-report-dialog[data-closing]::backdrop,
+      .sp-media-dialog[data-closing]::backdrop {
+        opacity: 0;
+        transition-duration: var(--dur-fast);
+        transition-timing-function: var(--ease-exit);
+      }
+
+      .sp-search-dialog {
+        padding: 0;
+        border: 0;
+        background: transparent;
+        color: var(--fg);
+        width: min(680px, calc(100vw - 1.5rem));
+        max-width: none;
+        max-height: calc(100dvh - 2.5rem);
+        margin: min(7vh, 3.5rem) auto auto;
+        overflow: visible;
+      }
+
+      .sp-search-dialog:modal {
+        overscroll-behavior: contain;
+      }
+
+      .sp-dlg-win {
+        margin: 0;
+        display: flex;
+        flex-direction: column;
+        max-height: calc(100dvh - 2.5rem);
+      }
+
+      .sp-dlg-close {
+        width: 32px;
+        height: 30px;
+        padding: 0;
+        border: 2px solid var(--line);
+        background: var(--panel);
+        color: var(--fg);
+        display: grid;
+        place-items: center;
+        cursor: pointer;
+        transition:
+          background-color var(--dur-instant) var(--ease-standard),
+          color var(--dur-instant) var(--ease-standard);
+      }
+
+      @media (hover: hover) {
+        .sp-dlg-close:hover {
+          background: var(--accent-bg);
+          color: var(--on-accent);
+        }
+      }
+
+      .sp-search-body {
+        padding: 0.85rem;
+        display: flex;
+        flex-direction: column;
+        flex: 1;
+        min-height: 0;
+        gap: 0.65rem;
+        overflow: hidden;
+      }
+
+      .sp-search-input-row {
+        flex: none;
+        display: flex;
+        align-items: center;
+        gap: 0.55rem;
+        padding: 0.45rem 0.65rem;
+        border: 2px solid var(--line);
+        background: var(--bg);
+      }
+
+      .sp-search-input-row:focus-within {
+        border-color: var(--accent);
+      }
+
+      .sp-search-ico {
+        color: var(--accent-ink);
+        flex: none;
+      }
+
+      .sp-search-input {
+        width: 100%;
+        min-width: 0;
+        border: 0;
+        background: transparent;
+        color: var(--fg);
+        font: inherit;
+        font-size: 0.98rem;
+        outline: none;
+      }
+
+      .sp-search-tabs {
+        flex: none;
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.35rem;
+      }
+
+      .sp-search-tab {
+        min-height: 32px;
+        padding: 0.2rem 0.55rem;
+        border: 1.5px solid color-mix(in srgb, var(--line) 55%, transparent);
+        background: var(--panel);
+        color: var(--muted);
+        font-size: 0.78rem;
+        cursor: pointer;
+      }
+
+      .sp-search-tab:hover {
+        color: var(--fg);
+        border-color: var(--line);
+      }
+
+      .sp-search-tab.is-active {
+        background: var(--accent-bg);
+        border-color: var(--line);
+        color: var(--on-accent);
+      }
+
+      .sp-search-results {
+        display: grid;
+        align-content: start;
+        gap: 0.35rem;
+        flex: 1 1 auto;
+        min-height: 0;
+        max-height: min(50vh, 420px);
+        overflow-y: auto;
+        padding-right: 0.15rem;
+      }
+
+      .sp-search-row {
+        display: grid;
+        gap: 0.15rem;
+        padding: 0.5rem 0.65rem;
+        border: 1.5px solid color-mix(in srgb, var(--line) 30%, transparent);
+        background: var(--panel);
+        color: var(--fg);
+        text-decoration: none;
+      }
+
+      .sp-search-row:hover,
+      .sp-search-row.is-active {
+        border-color: var(--accent);
+        background: color-mix(in srgb, var(--accent) 10%, var(--panel));
+      }
+
+      .sp-search-row-top {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 0.5rem;
+      }
+
+      .sp-search-row-title {
+        font-weight: 600;
+        font-size: 0.94rem;
+      }
+
+      .sp-search-row-badge {
+        font-size: 0.75rem;
+        padding: 0.08rem 0.35rem;
+        border: 1px solid color-mix(in srgb, var(--line) 45%, transparent);
+        color: var(--accent-2);
+        flex: none;
+      }
+
+      .sp-search-row-sub {
+        font-size: 0.8rem;
+        color: var(--muted);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+
+      .sp-search-empty {
+        padding: 1.2rem 0.5rem;
+        text-align: center;
+        color: var(--muted);
+        font-size: 0.9rem;
+      }
+
+      .sp-hl {
+        background: color-mix(in srgb, var(--accent) 28%, transparent);
+        color: var(--fg);
+        padding: 0 1px;
+      }
+
+      .sp-search-foot {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 0.5rem;
+        padding-top: 0.35rem;
+        border-top: 1.5px dashed color-mix(in srgb, var(--line) 28%, transparent);
+        font-size: 0.75rem;
+      }
+
+      .sp-report-dialog {
+        padding: 0;
+        border: 0;
+        background: transparent;
+        color: var(--fg);
+        width: min(520px, calc(100vw - 1.5rem));
+        max-width: none;
+        max-height: calc(100dvh - 2rem);
+        margin: auto;
+        overflow: visible;
+      }
+
+      .sp-report-dialog:modal,
+      .sp-media-dialog:modal {
+        overscroll-behavior: contain;
+      }
+
+      .sp-media-dialog {
+        padding: 0;
+        border: 0;
+        background: transparent;
+        color: var(--fg);
+        width: min(1040px, calc(100vw - 1.25rem));
+        max-width: none;
+        max-height: calc(100dvh - 1.5rem);
+        margin: auto;
+        overflow: visible;
+      }
+
+      .sp-media-win {
+        max-height: calc(100dvh - 1.5rem);
+      }
+
+      .sp-media-bar {
+        gap: 0.5rem;
+      }
+
+      .sp-media-tools {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.35rem;
+        flex: none;
+      }
+
+      .sp-media-tool {
+        min-width: 34px;
+        height: 30px;
+        padding: 0 0.45rem;
+        border: 2px solid var(--line);
+        background: var(--panel);
+        color: var(--fg);
+        font-size: 0.85rem;
+        font-weight: 700;
+        line-height: 1;
+        display: grid;
+        place-items: center;
+        cursor: pointer;
+        transition:
+          background-color var(--dur-instant) var(--ease-standard),
+          color var(--dur-instant) var(--ease-standard);
+      }
+
+      .sp-media-scale {
+        min-width: 56px;
+        font-size: 0.78rem;
+      }
+
+      @media (hover: hover) {
+        .sp-media-tool:hover {
+          background: var(--accent-bg);
+          color: var(--on-accent);
+        }
+      }
+
+      .sp-media-body {
+        padding: 0;
+        display: flex;
+        flex-direction: column;
+        flex: 1 1 auto;
+        min-height: 0;
+        overflow: hidden;
+      }
+
+      .sp-media-viewport {
+        flex: 1 1 auto;
+        min-height: 220px;
+        overflow: auto;
+        padding: 0.85rem;
+        background: var(--bg);
+        overscroll-behavior: contain;
+        -webkit-overflow-scrolling: touch;
+        text-align: center;
+      }
+
+      .sp-media-stage {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        min-width: 100%;
+        min-height: 100%;
+      }
+
+      .sp-media-stage > img,
+      .sp-media-stage > svg {
+        display: block;
+        max-width: none;
+        height: auto;
+        border: 2px solid var(--line);
+        background: var(--panel);
+        box-shadow: var(--shadow-sm);
+        cursor: zoom-in;
+      }
+
+      .sp-media-stage.is-zoomed > img,
+      .sp-media-stage.is-zoomed > svg {
+        cursor: zoom-out;
+      }
+
+      .sp-media-foot {
+        flex: none;
+        padding: 0.65rem 0.9rem;
+        border-top: 2px solid var(--line);
+        background: var(--panel-2);
+        display: grid;
+        gap: 0.4rem;
+      }
+
+      .sp-media-legend {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: center;
+        gap: 0.45rem 1rem;
+        font-family: var(--font-mono);
+        font-size: 0.8rem;
+        color: var(--muted);
+      }
+
+      .sp-media-legend .sp-diag-leg-item {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.35rem;
+      }
+
+      .sp-media-legend .sp-diag-swatch {
+        display: inline-block;
+        width: 18px;
+        height: 0;
+        border-top: 3px solid currentColor;
+      }
+
+      .sp-media-legend .sp-diag-swatch.dashed {
+        border-top-style: dashed;
+      }
+
+      .sp-media-caption {
+        margin: 0;
+        font-size: 0.9rem;
+        line-height: 1.4;
+        color: var(--muted);
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        .nav-theme-btn .theme-ico {
+          transform: none !important;
+        }
+        .sp-search-dialog,
+        .sp-report-dialog,
+        .sp-media-dialog,
+        .sp-search-dialog[open],
+        .sp-report-dialog[open],
+        .sp-media-dialog[open],
+        .sp-search-dialog[data-closing],
+        .sp-report-dialog[data-closing],
+        .sp-media-dialog[data-closing] {
+          transform: none;
+        }
+        @starting-style {
+          .sp-search-dialog[open],
+          .sp-report-dialog[open],
+          .sp-media-dialog[open] {
+            transform: none;
+          }
+        }
+      }
+
+      .sp-report-body {
+        padding: 0.9rem;
+        display: grid;
+        grid-template-columns: minmax(0, 1fr);
+        overflow-y: auto;
+        overscroll-behavior: contain;
+        gap: 0.7rem;
+      }
+
+      .sp-report-target-row {
+        display: flex;
+        align-items: center;
+        gap: 0.5rem;
+        flex-wrap: wrap;
+      }
+
+      .sp-report-target {
+        font-weight: 600;
+        font-size: 0.94rem;
+      }
+
+      .sp-report-quote {
+        margin: 0;
+        padding: 0.35rem 0.6rem;
+        border-left: 2px solid var(--accent-2);
+        background: var(--panel-2);
+        color: var(--muted);
+        font-size: 0.82rem;
+        line-height: 1.35;
+      }
+
+      .sp-report-field {
+        display: grid;
+        gap: 0.35rem;
+        font-size: 0.8rem;
+      }
+
+      .sp-report-field textarea {
+        width: 100%;
+        min-height: 5.5rem;
+        padding: 0.55rem 0.65rem;
+        border: 2px solid var(--line);
+        background: var(--bg);
+        color: var(--fg);
+        font: inherit;
+        font-size: 0.95rem;
+        resize: vertical;
+      }
+
+      .sp-report-field textarea:focus-visible {
+        border-color: var(--accent);
+        outline: 2px dashed var(--accent);
+        outline-offset: 2px;
+      }
+
+      .sp-report-status {
+        margin: 0;
+        font-size: 0.82rem;
+      }
+
+      .sp-report-status.is-ok {
+        color: var(--ok);
+      }
+
+      .sp-report-status.is-err {
+        color: var(--err);
+      }
+
+      .sp-report-actions {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: flex-end;
+        gap: 0.5rem;
+      }
+
+      .sp-report-send {
+        background: var(--accent-bg);
+        color: var(--on-accent);
+        border-color: var(--line);
+      }
+
+      @media (max-width: 720px), (max-height: 540px) {
+        .sp-search-dialog {
+          margin: calc(var(--viewport-top, 0px) + 0.65rem) auto auto;
+          max-height: calc(var(--viewport-h, 100dvh) - 1.3rem);
+        }
+
+        .sp-search-dialog .sp-dlg-win {
+          max-height: inherit;
+        }
+
+        .sp-search-body {
+          gap: 0.45rem;
+          padding: 0.6rem;
+          overflow-y: auto;
+          overscroll-behavior: contain;
+        }
+
+        .sp-search-tabs {
+          flex-wrap: nowrap;
+          overflow-x: auto;
+          gap: 0.18rem;
+          padding: 0.12rem;
+        }
+
+        .sp-search-tabs .sp-search-tab {
+          flex: 1 0 auto;
+          font-family: var(--font-body);
+          font-size: clamp(0.75rem, 3.5vw, 0.86rem);
+          padding-inline: 0.22rem;
+        }
+
+        .sp-search-results {
+          min-height: 5rem;
+          max-height: none;
+          overscroll-behavior: contain;
+        }
+
+        .sp-media-viewport {
+          min-height: min(220px, 42dvh);
+        }
+      }
+
+      @media (max-width: 640px), (pointer: coarse) {
+        .sp-search-input,
+        .sp-report-field textarea {
+          font-size: 1rem;
+        }
+
+        .sp-search-kbd-hint {
+          display: none;
+        }
+
+        .sp-dlg-close {
+          width: 44px;
+          height: 44px;
+        }
+
+        .sp-media-tools {
+          gap: 0.25rem;
+        }
+
+        .sp-media-tool {
+          min-width: 44px;
+          height: 44px;
+        }
+
+        .sp-media-scale {
+          min-width: 50px;
+        }
+
+        .sp-search-tab {
+          min-height: 44px;
+          padding: 0.32rem 0.72rem;
+        }
+      }
+    </style>
+    {
+      !Astro.locals.isAdmin && (
+        <script is:inline>
+          // Своя статистика без сторонних сервисов. Уважаем «Do Not Track».
+          // На сайте курсов с согласия читателя сервер ещё смотрит cookie vid (см. src/lib/stats.ts).
+          (() => {
+            if (navigator.doNotTrack === '1') return;
+            const p = location.pathname;
+            const send = (d) => {
+              try {
+                navigator.sendBeacon('/api/hit', JSON.stringify({ ...d, p }));
+              } catch {}
+            };
+            window.__track = send;
+            send({ t: 'view', r: document.referrer });
+            // время на странице: считаем только пока вкладка видна, отправляем при каждом скрытии
+            let since = document.visibilityState === 'visible' ? Date.now() : 0;
+            document.addEventListener('visibilitychange', () => {
+              if (document.visibilityState === 'hidden') {
+                if (since) send({ t: 'time', s: Math.round((Date.now() - since) / 1000) });
+                since = 0;
+              } else since = Date.now();
+            });
+          })();
+        </script>
+      )
+    }
+    <script>
+      import {
+        CLIENT_THEME_MAP,
+        isValidThemeId,
+        isValidThemePreference,
+        type ThemeId,
+        type ThemePreference,
+      } from '../lib/themes';
+
+      const supportsDiscreteTopLayer =
+        typeof CSS !== 'undefined' &&
+        CSS.supports('transition-behavior', 'allow-discrete') &&
+        CSS.supports('overlay', 'auto');
+      const closingTimers = new WeakMap<HTMLDialogElement, number>();
+
+      const showDialogSmooth = (dlg: HTMLDialogElement) => {
+        const t = closingTimers.get(dlg);
+        if (t) {
+          window.clearTimeout(t);
+          closingTimers.delete(dlg);
+        }
+        delete dlg.dataset.closing;
+        if (!dlg.open) dlg.showModal();
+      };
+
+      const closeDialogSmooth = (dlg: HTMLDialogElement, afterClose?: () => void) => {
+        if (!dlg.open) return;
+        const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+        if (supportsDiscreteTopLayer || reduced) {
+          delete dlg.dataset.closing;
+          dlg.close();
+          afterClose?.();
+          return;
+        }
+        const prev = closingTimers.get(dlg);
+        if (prev) window.clearTimeout(prev);
+        dlg.dataset.closing = '1';
+        const timer = window.setTimeout(() => {
+          closingTimers.delete(dlg);
+          delete dlg.dataset.closing;
+          if (dlg.open) dlg.close();
+          afterClose?.();
+        }, 160);
+        closingTimers.set(dlg, timer);
+      };
+
+      (() => {
+        const LS_KEY = 'theme';
+        const LS_LAST_DARK = 'sp_last_dark_theme';
+        const LS_LAST_LIGHT = 'sp_last_light_theme';
+        const darkMq = matchMedia('(prefers-color-scheme: dark)');
+        const reducedMq = matchMedia('(prefers-reduced-motion: reduce)');
+        const themeToggleBtn = document.getElementById('sp-theme-toggle');
+
+        interface ActiveVt {
+          skipTransition?: () => void;
+          ready: Promise<void>;
+          finished: Promise<void>;
+        }
+        let activeVt: ActiveVt | null = null;
+        let vtSeq = 0;
+        let fallbackTimer = 0;
+
+        const resolveTheme = (pref: ThemePreference): ThemeId =>
+          pref === 'system' ? (darkMq.matches ? 'dark' : 'light') : pref;
+
+        const readRememberedTheme = (scheme: 'light' | 'dark'): ThemeId => {
+          try {
+            const raw = localStorage.getItem(scheme === 'dark' ? LS_LAST_DARK : LS_LAST_LIGHT);
+            if (isValidThemeId(raw) && CLIENT_THEME_MAP[raw]?.scheme === scheme) return raw;
+          } catch {}
+          return scheme === 'dark' ? 'dark' : 'light';
+        };
+
+        const syncToggleBtn = (scheme: 'light' | 'dark') => {
+          if (!(themeToggleBtn instanceof HTMLElement)) return;
+          const isDark = scheme === 'dark';
+          themeToggleBtn.setAttribute('aria-pressed', String(isDark));
+          themeToggleBtn.setAttribute(
+            'aria-label',
+            isDark ? 'Включить светлую тему' : 'Включить тёмную тему',
+          );
+          themeToggleBtn.setAttribute('title', isDark ? 'Включить светлую тему' : 'Включить тёмную тему');
+        };
+
+        const applyPreference = (
+          rawPref: unknown,
+          opts: {
+            persistLocal?: boolean;
+            saveToProfile?: boolean;
+            originEl?: Element | null;
+            animate?: boolean;
+          } = {},
+        ): Promise<boolean> => {
+          const root = document.documentElement;
+          const prevTheme = root.dataset.theme;
+          const pref: ThemePreference = isValidThemePreference(rawPref) ? rawPref : 'system';
+          const resolved = resolveTheme(pref);
+          const meta = CLIENT_THEME_MAP[resolved] ?? CLIENT_THEME_MAP.light;
+
+          const commitDom = () => {
+            root.dataset.theme = resolved;
+            root.dataset.scheme = meta.scheme;
+            root.dataset.themePref = pref;
+
+            const csMeta = document.querySelector('meta[name="color-scheme"]');
+            if (csMeta) csMeta.setAttribute('content', pref === 'system' ? 'light dark' : meta.scheme);
+            const tcMeta = document.querySelector('meta[name="theme-color"]');
+            if (tcMeta) tcMeta.setAttribute('content', meta.themeColor);
+
+            syncToggleBtn(meta.scheme);
+
+            if (opts.persistLocal !== false) {
+              try {
+                localStorage.setItem(LS_KEY, pref);
+              } catch {}
+            }
+            try {
+              localStorage.setItem(meta.scheme === 'dark' ? LS_LAST_DARK : LS_LAST_LIGHT, resolved);
+            } catch {}
+
+            window.dispatchEvent(
+              new CustomEvent('sp-theme-change', {
+                detail: { pref, theme: resolved, scheme: meta.scheme },
+              }),
+            );
+          };
+
+          const shouldAnimate = opts.animate !== false && prevTheme !== resolved;
+          const docAny = document as unknown as {
+            startViewTransition?: (cb: () => void) => ActiveVt;
+          };
+
+          if (!shouldAnimate || reducedMq.matches) {
+            if (activeVt) {
+              try {
+                activeVt.skipTransition?.();
+              } catch {}
+              activeVt = null;
+            }
+            vtSeq += 1;
+            root.classList.remove('theme-vt-active', 'theme-fallback-fade');
+            commitDom();
+          } else if (typeof docAny.startViewTransition === 'function') {
+            if (activeVt) {
+              try {
+                activeVt.skipTransition?.();
+              } catch {}
+              activeVt = null;
+            }
+            window.clearTimeout(fallbackTimer);
+            root.classList.remove('theme-fallback-fade');
+
+            const seq = ++vtSeq;
+            const origin = opts.originEl instanceof Element ? opts.originEl : themeToggleBtn;
+            let x = window.innerWidth / 2;
+            let y = window.innerHeight / 2;
+            if (origin instanceof Element) {
+              const r = origin.getBoundingClientRect();
+              if (r.width > 0 || r.height > 0) {
+                x = Math.min(window.innerWidth, Math.max(0, r.left + r.width / 2));
+                y = Math.min(window.innerHeight, Math.max(0, r.top + r.height / 2));
+              }
+            }
+            const endRadius = Math.hypot(
+              Math.max(x, window.innerWidth - x),
+              Math.max(y, window.innerHeight - y),
+            );
+
+            root.classList.add('theme-vt-active');
+            try {
+              const vt = docAny.startViewTransition(() => {
+                commitDom();
+              });
+              activeVt = vt;
+              vt.ready
+                .then(() => {
+                  if (seq !== vtSeq) return;
+                  root.animate(
+                    {
+                      clipPath: [
+                        `circle(0px at ${x}px ${y}px)`,
+                        `circle(${endRadius}px at ${x}px ${y}px)`,
+                      ],
+                    },
+                    {
+                      duration: 480,
+                      easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
+                      pseudoElement: '::view-transition-new(root)',
+                    },
+                  );
+                })
+                .catch(() => {});
+
+              vt.finished
+                .catch(() => {})
+                .finally(() => {
+                  if (seq === vtSeq) {
+                    root.classList.remove('theme-vt-active');
+                    activeVt = null;
+                  }
+                });
+            } catch {
+              root.classList.remove('theme-vt-active');
+              root.classList.add('theme-fallback-fade');
+              commitDom();
+              fallbackTimer = window.setTimeout(() => {
+                root.classList.remove('theme-fallback-fade');
+              }, 220);
+            }
+          } else {
+            window.clearTimeout(fallbackTimer);
+            root.classList.add('theme-fallback-fade');
+            commitDom();
+            fallbackTimer = window.setTimeout(() => {
+              root.classList.remove('theme-fallback-fade');
+            }, 220);
+          }
+
+          if (opts.saveToProfile && document.body.dataset.userAuth === '1') {
+            return fetch('/api/cabinet/profile', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ theme: pref }),
+              keepalive: true,
+            })
+              .then((r) => r.ok)
+              .catch(() => false);
+          }
+          return Promise.resolve(true);
+        };
+
+        const toggleLightDark = (originEl?: Element | null) => {
+          const curScheme = document.documentElement.dataset.scheme === 'dark' ? 'dark' : 'light';
+          const targetScheme: 'light' | 'dark' = curScheme === 'dark' ? 'light' : 'dark';
+          const nextTheme = readRememberedTheme(targetScheme);
+          return applyPreference(nextTheme, {
+            persistLocal: true,
+            saveToProfile: true,
+            originEl: originEl ?? themeToggleBtn,
+            animate: true,
+          });
+        };
+
+        const api = {
+          getPreference(): ThemePreference {
+            const cur = document.documentElement.dataset.themePref;
+            return isValidThemePreference(cur) ? cur : 'system';
+          },
+          setPreference: applyPreference,
+          toggleLightDark,
+          syncFromUser(serverTheme: unknown) {
+            if (isValidThemePreference(serverTheme)) {
+              void applyPreference(serverTheme, { persistLocal: true, saveToProfile: false, animate: false });
+            }
+          },
+        };
+
+        (window as unknown as { __spTheme?: typeof api }).__spTheme = api;
+
+        const initScheme = document.documentElement.dataset.scheme === 'dark' ? 'dark' : 'light';
+        syncToggleBtn(initScheme);
+
+        themeToggleBtn?.addEventListener('click', () => {
+          void toggleLightDark(themeToggleBtn);
+        });
+
+        darkMq.addEventListener('change', () => {
+          if (document.documentElement.dataset.themePref === 'system') {
+            void applyPreference('system', { persistLocal: false, saveToProfile: false, animate: false });
+          }
+        });
+
+        window.addEventListener('storage', (e) => {
+          if (e.key === LS_KEY || e.key === null) {
+            let next: ThemePreference = 'system';
+            try {
+              const raw = localStorage.getItem(LS_KEY);
+              if (isValidThemePreference(raw)) next = raw;
+            } catch {}
+            void applyPreference(next, { persistLocal: false, saveToProfile: false, animate: false });
+          }
+        });
+      })();
+
+      document.querySelectorAll<HTMLImageElement>('.nav-av').forEach((img) => {
+        const showFallback = () => {
+          img.hidden = true;
+          const fb = img.nextElementSibling;
+          if (fb instanceof HTMLElement) fb.hidden = false;
+        };
+        img.addEventListener('error', showFallback);
+        if (!img.hidden && img.getAttribute('src') && img.complete && img.naturalWidth === 0) {
+          showFallback();
+        }
+      });
+
+      const searchDlg = document.getElementById('sp-search-dialog');
+      const searchBtn = document.getElementById('sp-search-btn');
+      const searchClose = document.getElementById('sp-search-close');
+      const searchInput = document.getElementById('sp-search-input');
+      const searchTabs = document.getElementById('sp-search-tabs');
+      const searchResultsEl = document.getElementById('sp-search-results');
+      const searchCountEl = document.getElementById('sp-search-count');
+
+      if (searchDlg instanceof HTMLDialogElement && searchInput instanceof HTMLInputElement && searchResultsEl) {
+        interface ClientSearchItem {
+          id: string;
+          kind: 'lesson' | 'section' | 'term' | 'task' | 'skill';
+          title: string;
+          subtitle: string;
+          url: string;
+          badge: string;
+          keywords: string;
+        }
+
+        let itemsCache: ClientSearchItem[] | null = null;
+        let loadPromise: Promise<ClientSearchItem[]> | null = null;
+        let activeKind = 'all';
+        let activeIndex = 0;
+        let currentRows: ClientSearchItem[] = [];
+
+        const appendHighlighted = (parent: HTMLElement, text: string, query: string) => {
+          const q = query.trim().toLowerCase();
+          if (!q) {
+            parent.textContent = text;
+            return;
+          }
+          const lower = text.toLowerCase();
+          const idx = lower.indexOf(q);
+          if (idx < 0) {
+            parent.textContent = text;
+            return;
+          }
+          parent.textContent = '';
+          if (idx > 0) parent.appendChild(document.createTextNode(text.slice(0, idx)));
+          const mark = document.createElement('mark');
+          mark.className = 'sp-hl';
+          mark.textContent = text.slice(idx, idx + q.length);
+          parent.appendChild(mark);
+          if (idx + q.length < text.length) {
+            parent.appendChild(document.createTextNode(text.slice(idx + q.length)));
+          }
+        };
+
+        const syncActiveRow = () => {
+          const nodes = searchResultsEl.querySelectorAll('.sp-search-row');
+          nodes.forEach((n, i) => {
+            const on = i === activeIndex;
+            n.classList.toggle('is-active', on);
+            if (on) n.scrollIntoView({ block: 'nearest' });
+          });
+        };
+
+        const renderSearch = () => {
+          if (!itemsCache) return;
+          const q = searchInput.value.trim().toLowerCase();
+          const tokens = q.split(/\s+/).filter(Boolean);
+
+          const pool = itemsCache.filter((it) => {
+            if (activeKind === 'all') return true;
+            if (activeKind === 'lesson') return it.kind === 'lesson' || it.kind === 'section';
+            return it.kind === activeKind;
+          });
+
+          const scored: { item: ClientSearchItem; score: number }[] = [];
+          for (const it of pool) {
+            const titleL = it.title.toLowerCase();
+            const subL = it.subtitle.toLowerCase();
+            const kwL = it.keywords.toLowerCase();
+            const hay = `${titleL} ${subL} ${kwL}`;
+
+            if (!tokens.length) {
+              const baseOrder = it.kind === 'lesson' ? 40 : it.kind === 'term' ? 30 : it.kind === 'skill' ? 20 : 10;
+              scored.push({ item: it, score: baseOrder });
+              continue;
+            }
+
+            let ok = true;
+            for (const tk of tokens) {
+              if (!hay.includes(tk)) {
+                ok = false;
+                break;
+              }
+            }
+            if (!ok) continue;
+
+            let sc = 0;
+            if (titleL === q) sc += 200;
+            else if (titleL.startsWith(q)) sc += 140;
+            else if (titleL.includes(q)) sc += 95;
+            if (it.kind === 'lesson') sc += 30;
+            else if (it.kind === 'term') sc += 22;
+            else if (it.kind === 'section') sc += 18;
+            else if (it.kind === 'skill') sc += 14;
+            else sc += 10;
+            if (subL.includes(q)) sc += 12;
+            scored.push({ item: it, score: sc });
+          }
+
+          scored.sort((a, b) => b.score - a.score);
+          const totalMatches = scored.length;
+          currentRows = scored.slice(0, 24).map((x) => x.item);
+          activeIndex = 0;
+
+          if (searchCountEl) {
+            searchCountEl.textContent = q ? `Найдено: ${totalMatches}` : `В базе: ${pool.length}`;
+          }
+
+          searchResultsEl.replaceChildren();
+          if (!currentRows.length) {
+            const empty = document.createElement('p');
+            empty.className = 'sp-search-empty';
+            empty.textContent = 'Ничего не нашлось. Попробуйте другой запрос или вкладку.';
+            searchResultsEl.appendChild(empty);
+            return;
+          }
+
+          currentRows.forEach((it, idx) => {
+            const row = document.createElement('a');
+            row.href = it.url;
+            row.className = idx === 0 ? 'sp-search-row is-active' : 'sp-search-row';
+            row.setAttribute('role', 'option');
+
+            const top = document.createElement('div');
+            top.className = 'sp-search-row-top';
+            const titleEl = document.createElement('span');
+            titleEl.className = 'sp-search-row-title';
+            appendHighlighted(titleEl, it.title, q);
+            const badgeEl = document.createElement('span');
+            badgeEl.className = 'sp-search-row-badge mono';
+            badgeEl.textContent = it.badge;
+            top.append(titleEl, badgeEl);
+
+            const subEl = document.createElement('div');
+            subEl.className = 'sp-search-row-sub';
+            appendHighlighted(subEl, it.subtitle, q);
+
+            row.append(top, subEl);
+            row.addEventListener('click', () => {
+              searchDlg.close();
+            });
+            searchResultsEl.appendChild(row);
+          });
+        };
+
+        const loadIndex = async () => {
+          if (itemsCache) return itemsCache;
+          if (!loadPromise) {
+            loadPromise = fetch('/api/search.json')
+              .then((r) => (r.ok ? r.json() : { items: [] }))
+              .then((d) => {
+                itemsCache = Array.isArray(d?.items) ? d.items : [];
+                return itemsCache;
+              })
+              .catch(() => {
+                itemsCache = [];
+                return [];
+              });
+          }
+          return loadPromise;
+        };
+
+        const openSearch = async () => {
+          showDialogSmooth(searchDlg);
+          searchInput.focus();
+          if (!itemsCache) {
+            searchResultsEl.replaceChildren();
+            const loading = document.createElement('p');
+            loading.className = 'sp-search-empty mono';
+            loading.textContent = 'Загружаю список…';
+            searchResultsEl.appendChild(loading);
+            await loadIndex();
+          }
+          renderSearch();
+          searchInput.focus();
+        };
+
+        searchBtn?.addEventListener('click', openSearch);
+        searchClose?.addEventListener('click', () => closeDialogSmooth(searchDlg));
+        searchDlg.addEventListener('cancel', (e) => {
+          if (!supportsDiscreteTopLayer && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+            e.preventDefault();
+            closeDialogSmooth(searchDlg);
+          }
+        });
+        searchDlg.addEventListener('keydown', (e) => {
+          if (e.key === 'Escape') {
+            e.preventDefault();
+            closeDialogSmooth(searchDlg);
+          }
+        });
+        searchDlg.addEventListener('click', (e) => {
+          if (e.target === searchDlg) closeDialogSmooth(searchDlg);
+        });
+
+        searchInput.addEventListener('input', renderSearch);
+
+        searchTabs?.querySelectorAll<HTMLButtonElement>('.sp-search-tab').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            activeKind = btn.dataset.kind || 'all';
+            searchTabs.querySelectorAll<HTMLButtonElement>('.sp-search-tab').forEach((b) => {
+              const on = b === btn;
+              b.classList.toggle('is-active', on);
+              b.setAttribute('aria-selected', String(on));
+            });
+            renderSearch();
+            searchInput.focus();
+          });
+        });
+
+        searchInput.addEventListener('keydown', (e) => {
+          if (e.key === 'ArrowDown' && currentRows.length) {
+            e.preventDefault();
+            activeIndex = (activeIndex + 1) % currentRows.length;
+            syncActiveRow();
+          } else if (e.key === 'ArrowUp' && currentRows.length) {
+            e.preventDefault();
+            activeIndex = (activeIndex - 1 + currentRows.length) % currentRows.length;
+            syncActiveRow();
+          } else if (e.key === 'Enter' && currentRows.length) {
+            e.preventDefault();
+            const target = currentRows[activeIndex];
+            if (target?.url) {
+              searchDlg.close();
+              location.href = target.url;
+            }
+          }
+        });
+
+        document.addEventListener('keydown', (e) => {
+          if ((e.ctrlKey || e.metaKey) && !e.altKey && (e.key.toLowerCase() === 'k' || e.code === 'KeyK')) {
+            e.preventDefault();
+            if (searchDlg.open) closeDialogSmooth(searchDlg);
+            else openSearch();
+            return;
+          }
+          if (e.key === '/' && !e.ctrlKey && !e.metaKey && !e.altKey && !searchDlg.open) {
+            const ae = document.activeElement;
+            if (
+              ae instanceof HTMLInputElement ||
+              ae instanceof HTMLTextAreaElement ||
+              ae instanceof HTMLSelectElement ||
+              (ae instanceof HTMLElement && ae.isContentEditable)
+            ) {
+              return;
+            }
+            if (document.querySelector('dialog[open]')) return;
+            e.preventDefault();
+            openSearch();
+          }
+        });
+      }
+
+      const repDlg = document.getElementById('sp-report-dialog');
+      const repForm = document.getElementById('sp-report-form');
+      const repKindEl = document.getElementById('sp-report-kind');
+      const repTargetEl = document.getElementById('sp-report-target');
+      const repQuoteEl = document.getElementById('sp-report-quote');
+      const repMsgEl = document.getElementById('sp-report-msg');
+      const repStatusEl = document.getElementById('sp-report-status');
+      const repCloseBtn = document.getElementById('sp-report-close');
+      const repCancelBtn = document.getElementById('sp-report-cancel');
+      const repSubmitBtn = document.getElementById('sp-report-submit');
+
+      if (
+        repDlg instanceof HTMLDialogElement &&
+        repForm instanceof HTMLFormElement &&
+        repMsgEl instanceof HTMLTextAreaElement
+      ) {
+        let repPayload = { kind: 'page', targetId: '', targetTitle: '', url: '/', context: '' };
+
+        const showRepStatus = (text: string, cls = '') => {
+          if (!repStatusEl) return;
+          repStatusEl.classList.remove('is-ok', 'is-err');
+          if (cls) repStatusEl.classList.add(cls);
+          repStatusEl.textContent = text;
+          repStatusEl.hidden = !text;
+        };
+
+        (window as any).__spOpenReport = (payload?: {
+          kind?: 'lesson' | 'task' | 'page';
+          targetId?: string;
+          targetTitle?: string;
+          url?: string;
+          context?: string;
+        }) => {
+          const sel = window.getSelection()?.toString().trim().slice(0, 200) || '';
+          const ctx = (payload?.context || sel).trim();
+          const kind = payload?.kind === 'task' || payload?.kind === 'lesson' ? payload.kind : 'page';
+          repPayload = {
+            kind,
+            targetId: payload?.targetId || location.pathname,
+            targetTitle: payload?.targetTitle || document.title,
+            url: payload?.url || location.pathname,
+            context: ctx,
+          };
+          if (repKindEl) {
+            repKindEl.textContent = kind === 'task' ? 'задача' : kind === 'lesson' ? 'урок' : 'страница';
+          }
+          if (repTargetEl) repTargetEl.textContent = repPayload.targetTitle;
+          if (repQuoteEl) {
+            repQuoteEl.textContent = ctx ? `Выделено: «${ctx}»` : '';
+            repQuoteEl.hidden = !ctx;
+          }
+          repMsgEl.value = '';
+          showRepStatus('');
+          if (repSubmitBtn instanceof HTMLButtonElement) repSubmitBtn.disabled = false;
+          showDialogSmooth(repDlg);
+          repMsgEl.focus();
+        };
+
+        repCloseBtn?.addEventListener('click', () => closeDialogSmooth(repDlg));
+        repCancelBtn?.addEventListener('click', () => closeDialogSmooth(repDlg));
+        repDlg.addEventListener('cancel', (e) => {
+          if (!supportsDiscreteTopLayer && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+            e.preventDefault();
+            closeDialogSmooth(repDlg);
+          }
+        });
+        repDlg.addEventListener('keydown', (e) => {
+          if (e.key === 'Escape') {
+            e.preventDefault();
+            closeDialogSmooth(repDlg);
+          }
+        });
+        repDlg.addEventListener('click', (e) => {
+          if (e.target === repDlg) closeDialogSmooth(repDlg);
+        });
+
+        repForm.addEventListener('submit', async (e) => {
+          e.preventDefault();
+          const msg = repMsgEl.value.trim();
+          if (msg.length < 5) {
+            showRepStatus('Опишите неточность подробнее (минимум 5 символов).', 'is-err');
+            repMsgEl.focus();
+            return;
+          }
+          if (repSubmitBtn instanceof HTMLButtonElement) repSubmitBtn.disabled = true;
+          showRepStatus('Отправляю…');
+          try {
+            const res = await fetch('/api/report', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ ...repPayload, message: msg }),
+            });
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok) throw new Error(data.error || `Ошибка (${res.status})`);
+            showRepStatus('Спасибо! Сообщение отправлено.', 'is-ok');
+            setTimeout(() => {
+              if (repDlg.open) closeDialogSmooth(repDlg);
+            }, 950);
+          } catch (err) {
+            showRepStatus(err instanceof Error ? err.message : 'Не удалось отправить', 'is-err');
+            if (repSubmitBtn instanceof HTMLButtonElement) repSubmitBtn.disabled = false;
+          }
+        });
+      }
+
+      const mediaDlg = document.getElementById('sp-media-dialog');
+      const mediaTitleEl = document.getElementById('sp-media-title');
+      const mediaViewportEl = document.getElementById('sp-media-viewport');
+      const mediaStageEl = document.getElementById('sp-media-stage');
+      const mediaFootEl = document.getElementById('sp-media-foot');
+      const mediaLegendEl = document.getElementById('sp-media-legend');
+      const mediaCaptionEl = document.getElementById('sp-media-caption');
+      const mediaOutBtn = document.getElementById('sp-media-zoom-out');
+      const mediaResetBtn = document.getElementById('sp-media-zoom-reset');
+      const mediaInBtn = document.getElementById('sp-media-zoom-in');
+      const mediaCloseBtn = document.getElementById('sp-media-close');
+
+      if (
+        mediaDlg instanceof HTMLDialogElement &&
+        mediaViewportEl instanceof HTMLElement &&
+        mediaStageEl instanceof HTMLElement
+      ) {
+        let zoomPct = 100;
+        let baseWidthPx = 680;
+        let activeMediaEl: HTMLElement | SVGSVGElement | null = null;
+        let lastTriggerEl: HTMLElement | null = null;
+        let svgUidSeq = 0;
+
+        const uniquifySvgIds = (svg: SVGSVGElement) => {
+          const prefix = `sp-mv-${++svgUidSeq}-`;
+          const idMap = new Map<string, string>();
+          svg.querySelectorAll('[id]').forEach((node) => {
+            const oldId = node.getAttribute('id');
+            if (!oldId) return;
+            const nextId = prefix + oldId;
+            idMap.set(oldId, nextId);
+            node.setAttribute('id', nextId);
+          });
+          if (!idMap.size) return;
+
+          const urlAttrs = ['fill', 'stroke', 'marker-start', 'marker-mid', 'marker-end', 'clip-path', 'mask', 'filter', 'style'];
+          const allNodes = [svg, ...Array.from(svg.querySelectorAll('*'))];
+          for (const node of allNodes) {
+            for (const attr of urlAttrs) {
+              const v = node.getAttribute(attr);
+              if (v && v.includes('url(#')) {
+                const updated = v.replace(/url\(#([^)]+)\)/g, (m, id) => {
+                  const mapped = idMap.get(id);
+                  return mapped ? `url(#${mapped})` : m;
+                });
+                if (updated !== v) node.setAttribute(attr, updated);
+              }
+            }
+            for (const hrefAttr of ['href', 'xlink:href']) {
+              const hv = node.getAttribute(hrefAttr);
+              if (hv && hv.startsWith('#')) {
+                const mapped = idMap.get(hv.slice(1));
+                if (mapped) node.setAttribute(hrefAttr, `#${mapped}`);
+              }
+            }
+          }
+        };
+
+        const syncZoomUi = () => {
+          if (mediaResetBtn) mediaResetBtn.textContent = `${zoomPct}%`;
+          if (activeMediaEl) {
+            const w = Math.max(180, Math.round((baseWidthPx * zoomPct) / 100));
+            activeMediaEl.style.width = `${w}px`;
+            activeMediaEl.style.maxWidth = 'none';
+          }
+          mediaStageEl.classList.toggle('is-zoomed', zoomPct > 100);
+        };
+
+        const setZoom = (next: number) => {
+          zoomPct = Math.max(50, Math.min(300, Math.round(next / 25) * 25));
+          syncZoomUi();
+        };
+
+        const closeMedia = () => {
+          const trigger = lastTriggerEl;
+          lastTriggerEl = null;
+          const cleanupStage = () => {
+            if (!mediaDlg.open) {
+              mediaStageEl.replaceChildren();
+              activeMediaEl = null;
+            }
+          };
+          closeDialogSmooth(mediaDlg, () => {
+            if (trigger && trigger.isConnected) trigger.focus({ preventScroll: true });
+            if (supportsDiscreteTopLayer && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+              window.setTimeout(cleanupStage, 200);
+            } else {
+              cleanupStage();
+            }
+          });
+        };
+
+        const openMediaDiagram = (fig: HTMLElement, trigger?: HTMLElement | null) => {
+          const srcSvg = fig.querySelector('svg');
+          if (!(srcSvg instanceof SVGSVGElement)) return;
+          lastTriggerEl = trigger ?? null;
+
+          const clone = srcSvg.cloneNode(true) as SVGSVGElement;
+          uniquifySvgIds(clone);
+          clone.removeAttribute('width');
+          clone.removeAttribute('height');
+
+          const vbParts = (clone.getAttribute('viewBox') || '').trim().split(/\s+/).map(Number);
+          const vbWidth = vbParts.length === 4 && Number.isFinite(vbParts[2]) && vbParts[2] > 0 ? vbParts[2] : 680;
+          const mobileNarrow = window.innerWidth <= 640;
+
+          if (mediaTitleEl) {
+            mediaTitleEl.textContent = clone.getAttribute('aria-label') || 'График / схема';
+          }
+
+          const legSrc = fig.querySelector('.sp-diag-legend');
+          const capSrc = fig.querySelector('figcaption');
+          if (mediaLegendEl) {
+            if (legSrc && legSrc.childNodes.length) {
+              mediaLegendEl.innerHTML = legSrc.innerHTML;
+              mediaLegendEl.hidden = false;
+            } else {
+              mediaLegendEl.innerHTML = '';
+              mediaLegendEl.hidden = true;
+            }
+          }
+          if (mediaCaptionEl) {
+            const capTxt = capSrc?.textContent?.trim() || '';
+            mediaCaptionEl.textContent = capTxt;
+            mediaCaptionEl.hidden = !capTxt;
+          }
+          if (mediaFootEl) {
+            mediaFootEl.hidden = Boolean(mediaLegendEl?.hidden && mediaCaptionEl?.hidden);
+          }
+
+          mediaStageEl.replaceChildren(clone);
+          activeMediaEl = clone;
+
+          showDialogSmooth(mediaDlg);
+          const avail = Math.max(260, (mediaViewportEl.clientWidth || window.innerWidth - 48) - 28);
+          baseWidthPx = mobileNarrow ? avail : Math.min(avail, Math.max(vbWidth, 760));
+          zoomPct = mobileNarrow && vbWidth >= 500 ? 150 : 100;
+          syncZoomUi();
+          mediaViewportEl.scrollTo(0, 0);
+          mediaCloseBtn?.focus({ preventScroll: true });
+        };
+
+        const openMediaImage = (img: HTMLImageElement, trigger?: HTMLElement | null) => {
+          lastTriggerEl = trigger ?? img;
+          const clone = document.createElement('img');
+          clone.src = img.currentSrc || img.src;
+          clone.alt = img.alt || '';
+
+          const fig = img.closest('figure');
+          const capTxt = fig?.querySelector('figcaption')?.textContent?.trim() || img.alt?.trim() || '';
+          if (mediaTitleEl) mediaTitleEl.textContent = img.alt?.trim() || 'Иллюстрация';
+          if (mediaLegendEl) {
+            mediaLegendEl.innerHTML = '';
+            mediaLegendEl.hidden = true;
+          }
+          if (mediaCaptionEl) {
+            mediaCaptionEl.textContent = capTxt;
+            mediaCaptionEl.hidden = !capTxt;
+          }
+          if (mediaFootEl) mediaFootEl.hidden = !capTxt;
+
+          mediaStageEl.replaceChildren(clone);
+          activeMediaEl = clone;
+
+          showDialogSmooth(mediaDlg);
+          const avail = Math.max(260, (mediaViewportEl.clientWidth || window.innerWidth - 48) - 28);
+          const natW = img.naturalWidth || img.getBoundingClientRect().width || avail;
+          baseWidthPx = Math.min(avail, Math.max(natW, Math.min(avail, 640)));
+          zoomPct = 100;
+          syncZoomUi();
+          mediaViewportEl.scrollTo(0, 0);
+          mediaCloseBtn?.focus({ preventScroll: true });
+        };
+
+        document.addEventListener('click', (e) => {
+          const target = e.target;
+          if (!(target instanceof Element)) return;
+
+          const diagTrig = target.closest('.prose figure.sp-diagram [data-zoom-trigger]');
+          if (diagTrig instanceof HTMLElement) {
+            const fig = diagTrig.closest('figure.sp-diagram');
+            if (fig instanceof HTMLElement) {
+              e.preventDefault();
+              openMediaDiagram(fig, diagTrig);
+            }
+            return;
+          }
+
+          const img = target.closest('.prose img:not([data-no-zoom])');
+          if (img instanceof HTMLImageElement && !img.closest('a')) {
+            e.preventDefault();
+            openMediaImage(img, img);
+          }
+        });
+
+        document.addEventListener('keydown', (e) => {
+          if (e.key !== 'Enter' && e.key !== ' ') return;
+          const target = e.target;
+          if (!(target instanceof Element)) return;
+          const stageTrig = target.closest('.prose figure.sp-diagram .sp-diagram-stage[data-zoom-trigger]');
+          if (stageTrig instanceof HTMLElement) {
+            const fig = stageTrig.closest('figure.sp-diagram');
+            if (fig instanceof HTMLElement) {
+              e.preventDefault();
+              openMediaDiagram(fig, stageTrig);
+            }
+          }
+        });
+
+        mediaStageEl.addEventListener('dblclick', () => {
+          setZoom(zoomPct === 100 ? 150 : 100);
+        });
+        mediaOutBtn?.addEventListener('click', () => setZoom(zoomPct - 25));
+        mediaInBtn?.addEventListener('click', () => setZoom(zoomPct + 25));
+        mediaResetBtn?.addEventListener('click', () => setZoom(100));
+        mediaCloseBtn?.addEventListener('click', closeMedia);
+        mediaDlg.addEventListener('cancel', (e) => {
+          if (!supportsDiscreteTopLayer && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+            e.preventDefault();
+            closeMedia();
+          }
+        });
+        mediaDlg.addEventListener('keydown', (e) => {
+          if (e.key === 'Escape') {
+            e.preventDefault();
+            closeMedia();
+          } else if (e.key === '+' || e.key === '=') {
+            e.preventDefault();
+            setZoom(zoomPct + 25);
+          } else if (e.key === '-') {
+            e.preventDefault();
+            setZoom(zoomPct - 25);
+          } else if (e.key === '0') {
+            e.preventDefault();
+            setZoom(100);
+          }
+        });
+        mediaDlg.addEventListener('click', (e) => {
+          if (e.target === mediaDlg) closeMedia();
+        });
+      }
+
+      const mobNav = document.getElementById('sp-mob-nav');
+      if (mobNav) {
+        const mqMob = window.matchMedia('(max-width: 720px)');
+        const docEl = document.documentElement;
+        let lastY = Math.max(0, window.scrollY);
+        let accum = 0;
+        let isHidden = false;
+        let scrollRaf = 0;
+
+        const setMobNavHidden = (next: boolean) => {
+          const val = mqMob.matches ? next : false;
+          if (val === isHidden) return;
+          isHidden = val;
+          docEl.classList.toggle('mob-nav-hidden', val);
+          if ('inert' in mobNav) {
+            (mobNav as HTMLElement & { inert: boolean }).inert = val;
+          }
+        };
+
+        const handleScroll = () => {
+          scrollRaf = 0;
+          if (!mqMob.matches) {
+            setMobNavHidden(false);
+            return;
+          }
+          const y = Math.max(0, window.scrollY);
+          const dy = y - lastY;
+          lastY = y;
+
+          const nearTop = y < 72;
+          const nearBottom = y + window.innerHeight >= docEl.scrollHeight - 48;
+          if (nearTop || nearBottom || mobNav.matches(':focus-within')) {
+            accum = 0;
+            setMobNavHidden(false);
+            return;
+          }
+
+          if ((dy > 0 && accum < 0) || (dy < 0 && accum > 0)) {
+            accum = 0;
+          }
+          accum += dy;
+
+          if (accum > 18 && y > 88) {
+            accum = 0;
+            setMobNavHidden(true);
+          } else if (accum < -14) {
+            accum = 0;
+            setMobNavHidden(false);
+          }
+        };
+
+        window.addEventListener(
+          'scroll',
+          () => {
+            if (!scrollRaf) {
+              scrollRaf = window.requestAnimationFrame(handleScroll);
+            }
+          },
+          { passive: true },
+        );
+
+        const isTextInput = (el: EventTarget | null) => {
+          if (el instanceof HTMLTextAreaElement || el instanceof HTMLSelectElement) return true;
+          if (el instanceof HTMLInputElement) {
+            return !['button', 'submit', 'reset', 'checkbox', 'radio', 'range', 'color', 'file'].includes(el.type);
+          }
+          return el instanceof HTMLElement && el.isContentEditable;
+        };
+
+        document.addEventListener('focusin', (e) => {
+          if (mqMob.matches && isTextInput(e.target)) {
+            docEl.classList.add('mob-kb-open');
+          }
+        });
+
+        document.addEventListener('focusout', () => {
+          window.setTimeout(() => {
+            if (!isTextInput(document.activeElement)) {
+              const vv = window.visualViewport;
+              const vkbOpen = Boolean(mqMob.matches && vv && window.innerHeight - vv.height > 150);
+              docEl.classList.toggle('mob-kb-open', vkbOpen);
+            }
+          }, 80);
+        });
+
+        const viewport = window.visualViewport;
+        if (viewport) {
+          const fitSearch = () => {
+            if (!(searchDlg instanceof HTMLDialogElement && searchDlg.open)) return;
+            searchDlg.style.setProperty('--viewport-h', viewport.height + 'px');
+            searchDlg.style.setProperty('--viewport-top', viewport.offsetTop + 'px');
+          };
+          searchDlg?.addEventListener('toggle', fitSearch);
+          viewport.addEventListener('scroll', fitSearch);
+          viewport.addEventListener('resize', () => {
+            fitSearch();
+            if (!mqMob.matches) {
+              docEl.classList.remove('mob-kb-open');
+              return;
+            }
+            const vkbOpen =
+              (viewport.scale === 1 && window.innerHeight - viewport.height > 150) || isTextInput(document.activeElement);
+            docEl.classList.toggle('mob-kb-open', vkbOpen);
+          });
+        }
+
+        mqMob.addEventListener('change', () => {
+          if (!mqMob.matches) {
+            setMobNavHidden(false);
+            docEl.classList.remove('mob-kb-open');
+          }
+        });
+      }
+    </script>
+  </body>
+</html>

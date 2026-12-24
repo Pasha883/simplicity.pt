@@ -1,0 +1,22 @@
+name: Ошибка в учебном материале
+description: Опечатка, спорное условие задачи, ошибка в решении или в тестах
+body:
+  - type: input
+    id: location
+    attributes:
+      label: В каком уроке или задании?
+      description: Пришлите ссылку или укажите раздел и номер.
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: Где неточность?
+      description: Процитируйте фрагмент или приведите пример, на котором проверка даёт неверный результат.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Как бы вы это исправили?
+      description: Если знаете, предложите формулировку или приведите расчёт.

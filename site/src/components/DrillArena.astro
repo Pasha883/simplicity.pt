@@ -1,0 +1,1731 @@
+---
+import PixelIcon from './PixelIcon.astro';
+import { DIFFICULTY_LABEL } from '../lib/task-bank';
+import type { DrillTrackMeta } from '../lib/drills';
+import type { TaskProgressEntry } from '../lib/user-auth';
+
+interface Props {
+  track: DrillTrackMeta;
+  initialTasks: Record<string, TaskProgressEntry>;
+  isLoggedIn: boolean;
+}
+
+const { track, initialTasks = {}, isLoggedIn } = Astro.props;
+
+const peerSlug = track.id === 'numpy-100' ? 'pandas-100' : 'numpy-100';
+const peerTitle = track.id === 'numpy-100' ? 'Pandas 100' : 'NumPy 100';
+const libName = track.id === 'numpy-100' ? 'NumPy' : 'Pandas';
+
+let initFrontierIdx = 0;
+let foundUnsolved = false;
+let initSolvedCount = 0;
+for (let i = 0; i < track.tasks.length; i++) {
+  if (initialTasks[track.tasks[i].id]?.solved) {
+    initSolvedCount += 1;
+  } else if (!foundUnsolved) {
+    initFrontierIdx = i;
+    foundUnsolved = true;
+  }
+}
+if (!foundUnsolved && track.tasks.length > 0) {
+  initFrontierIdx = track.tasks.length - 1;
+}
+
+const initTask = track.tasks[initFrontierIdx];
+const initChapter =
+  track.chapters.find((c) => c.id === initTask.chapter) ?? track.chapters[0];
+const initEntry = initialTasks[initTask.id];
+const initSolved = Boolean(initEntry?.solved);
+const initAttempts = initEntry?.attempts ?? 0;
+const canInitShowSol = initSolved || initAttempts >= 2;
+
+const splitInlineCode = (src: string) =>
+  src.split(/(`[^`]+`)/g).filter(Boolean).map((part) => ({
+    isCode: part.startsWith('`') && part.endsWith('`') && part.length >= 2,
+    text: part.startsWith('`') && part.endsWith('`') && part.length >= 2 ? part.slice(1, -1) : part,
+  }));
+
+const bootstrapPayload = JSON.stringify({
+  trackId: track.id,
+  shortTitle: track.shortTitle,
+  peerSlug,
+  peerTitle,
+  packages: track.packages,
+  chapters: track.chapters,
+  tasks: track.tasks,
+  initialTasks,
+  isLoggedIn,
+  difficultyLabels: DIFFICULTY_LABEL,
+}).replace(/<\/script/gi, '<\\/script');
+
+const attribution =
+  track.id === 'numpy-100'
+    ? 'Основано на сборнике Nicolas P. Rougier «100 NumPy exercises» (MIT License).'
+    : 'Основано на сборнике AJ Pryor Jr. «100 Pandas Puzzles» (MIT License).';
+---
+
+<section class="wrap page-shell da-shell" data-da-root>
+  <nav class="da-nav-row" aria-label="Навигация по задачам">
+    <a href="/tasks" class="btn btn-xs da-nav-btn">← Банк задач</a>
+    <a href={`/tasks/${peerSlug}`} class="btn btn-xs da-nav-btn">Перейти к {peerTitle} →</a>
+  </nav>
+
+  <header class="surface da-topbar">
+    <div class="da-top-left">
+      <div class="da-title-row">
+        <span class:list={['da-track-ico', { 'is-pd': track.id === 'pandas-100' }]} aria-hidden="true">
+          <PixelIcon name={track.id === 'numpy-100' ? 'numpy' : 'pandas'} size={32} />
+        </span>
+        <h1 class="da-title">{track.title}</h1>
+        <span class="chip mono da-badge">{track.badge}</span>
+      </div>
+      <div class="da-prog-row">
+        <span class="mono muted da-chapter-lbl" data-da-chapter-lbl>
+          Глава {initChapter.num}: {initChapter.title}
+        </span>
+        <span class="mono da-prog-cnt">
+          <strong data-da-solved>{initSolvedCount}</strong> / {track.tasks.length}
+        </span>
+      </div>
+      <progress
+        class:list={['cab-progress', track.id === 'numpy-100' ? 'is-ok' : 'is-accent2', 'da-prog']}
+        data-da-prog
+        value={initSolvedCount}
+        max={track.tasks.length}
+        aria-label={`Прогресс по тренажёру ${track.title}`}
+      ></progress>
+    </div>
+
+    <div class="da-top-controls" role="group" aria-label="Переключение задач">
+      <button
+        type="button"
+        class="btn da-ctrl-btn"
+        data-da-prev
+        disabled={initFrontierIdx === 0}
+      >
+        ← Пред.
+      </button>
+      <button
+        type="button"
+        class="btn da-ctrl-btn da-map-toggle"
+        data-da-map-btn
+        aria-expanded="false"
+        aria-controls="da-map-drawer"
+      >
+        <PixelIcon name="list" size={14} />
+        <span>Карта {track.tasks.length}</span>
+      </button>
+      <button
+        type="button"
+        class="btn da-ctrl-btn"
+        data-da-next
+        disabled={initFrontierIdx >= track.tasks.length - 1 || !initSolved}
+        title={!initSolved ? 'Решите текущую задачу, чтобы открыть следующую' : undefined}
+      >
+        След. →
+      </button>
+    </div>
+  </header>
+
+  <div id="da-map-drawer" class="surface da-map-drawer" data-da-map-drawer hidden>
+    <div class="da-map-head">
+      <div class="da-map-legend mono muted">
+        <span class="da-leg-item"><i class="da-dot is-solved" aria-hidden="true"></i>решена</span>
+        <span class="da-leg-item"><i class="da-dot is-current" aria-hidden="true"></i>открыта сейчас</span>
+        <span class="da-leg-item" data-da-strict-leg><i class="da-dot is-frontier" aria-hidden="true"></i>следующая по очереди</span>
+        <span class="da-leg-item" data-da-strict-leg><i class="da-dot is-locked" aria-hidden="true"></i>закрыта</span>
+      </div>
+      <div class="da-map-actions">
+        <button
+          type="button"
+          class="btn btn-xs da-free-btn"
+          data-da-free-btn
+          aria-pressed="false"
+        >
+          <PixelIcon name="key" size={13} />
+          <span data-da-free-label>Свободное прохождение</span>
+        </button>
+        <button type="button" class="btn btn-xs da-map-close" data-da-map-close>Скрыть</button>
+      </div>
+    </div>
+
+    <div class="da-chapters-grid">
+      {track.chapters.map((ch) => {
+        const chTasks = track.tasks.filter((t) => t.chapter === ch.id);
+        return (
+          <section class="da-ch-card" aria-label={`Глава ${ch.num}: ${ch.title}`}>
+            <header class="da-ch-head">
+              <span class="mono muted da-ch-num">Глава {ch.num}</span>
+              <h2 class="da-ch-title">{ch.title}</h2>
+            </header>
+            <div class="da-cells-row">
+              {chTasks.map((t) => {
+                const idx = t.num - 1;
+                const solved = Boolean(initialTasks[t.id]?.solved);
+                const locked = idx > initFrontierIdx;
+                const isCur = idx === initFrontierIdx;
+                const isFrontier = idx === initFrontierIdx && !solved;
+                return (
+                  <button
+                    type="button"
+                    class:list={[
+                      'da-cell',
+                      'mono',
+                      {
+                        'is-solved': solved,
+                        'is-current': isCur,
+                        'is-frontier': isFrontier,
+                        'is-locked': locked,
+                      },
+                    ]}
+                    data-da-jump={String(idx)}
+                    disabled={locked}
+                    aria-label={`Задача ${t.num}: ${t.title}`}
+                    aria-current={isCur ? 'step' : undefined}
+                    title={
+                      locked
+                        ? `Закрыта: сначала решите #${track.tasks[initFrontierIdx].num}`
+                        : `#${t.num} · ${t.title}`
+                    }
+                  >
+                    {t.num}
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+        );
+      })}
+    </div>
+  </div>
+
+  <div class="surface da-lock-note mono" data-da-lock-note role="status" hidden>
+    <span data-da-lock-text></span>
+    <button type="button" class="btn btn-xs" data-da-lock-dismiss>Понятно</button>
+  </div>
+
+  <div class="da-split">
+    <article class="surface da-task-card" aria-label="Условие текущей задачи">
+      <div class="da-task-meta">
+        <span class="chip hot mono da-num-chip" data-da-num-chip>
+          Задача #{initTask.num} из {track.tasks.length}
+        </span>
+        <span class="chip mono da-diff-chip" data-da-diff>
+          {DIFFICULTY_LABEL[initTask.difficulty]}
+        </span>
+        <span
+          class:list={['chip', 'mono', 'da-status-chip', { 'is-ok': initSolved }]}
+          data-da-solved-chip
+        >
+          {initSolved ? '✓ Решена · +5 XP' : 'Не решена'}
+        </span>
+      </div>
+
+      <h2 class="da-task-title" data-da-title>{initTask.title}</h2>
+
+      <div class="da-prompt" data-da-prompt>
+        {splitInlineCode(initTask.prompt).map((seg) =>
+          seg.isCode ? <code class="mono">{seg.text}</code> : seg.text,
+        )}
+      </div>
+
+      {initTask.sampleCases.length > 0 && (
+        <div class="da-samples" data-da-samples>
+          {initTask.sampleCases.map((sc) => (
+            <div class="da-sample">
+              <span class="da-sample-lbl mono muted">{sc.label}:</span>
+              <code class="da-sample-code mono">{sc.input} → {sc.expected}</code>
+            </div>
+          ))}
+        </div>
+      )}
+
+      <div class="da-help-bar">
+        <button
+          type="button"
+          class="btn da-help-btn"
+          data-da-hint-btn
+          aria-expanded="false"
+        >
+          Подсказка
+        </button>
+        <button
+          type="button"
+          class="btn da-help-btn"
+          data-da-sol-btn
+          aria-expanded="false"
+          disabled={!canInitShowSol}
+          title={!canInitShowSol ? 'Откроется после 2 проверок или успешного решения' : undefined}
+        >
+          {canInitShowSol
+            ? 'Эталонное решение'
+            : `Решение (попыток ${initAttempts}/2)`}
+        </button>
+      </div>
+
+      <div class="da-help-panel is-hint" data-da-hint-box hidden>
+        <div class="da-help-hdr mono muted">Подсказка</div>
+        <div class="da-help-text" data-da-hint-text>
+          {splitInlineCode(initTask.hint).map((seg) =>
+            seg.isCode ? <code class="mono">{seg.text}</code> : seg.text,
+          )}
+        </div>
+      </div>
+
+      <div class="da-help-panel is-sol" data-da-sol-box hidden>
+        <div class="da-help-hdr mono muted">Эталонное решение</div>
+        <pre class="da-sol-code mono" data-da-sol-code>{initTask.solutionCode}</pre>
+        <p class="da-sol-exp" data-da-sol-exp>{initTask.explanation}</p>
+      </div>
+    </article>
+
+    <section class="surface da-editor-card" aria-label="Редактор и проверка кода">
+      <div class="py-meta-row da-ed-head">
+        <div class="py-pkgs">
+          <span class="mono muted da-ed-lbl">Редактор Python</span>
+          {track.packages.map((pkg) => (
+            <span class="chip mono da-pkg-chip">{pkg}</span>
+          ))}
+        </div>
+        <span class="py-status mono muted" data-da-status>Готовим среду…</span>
+      </div>
+
+      <div class="da-editor-host" data-da-editor-host></div>
+
+      <div class="py-actions da-actions">
+        <button type="button" class="btn primary py-run-btn da-run-btn" data-da-run>
+          ▶ Проверить код
+        </button>
+        <button type="button" class="btn da-reset-btn" data-da-reset>
+          Сбросить код
+        </button>
+        <span class="py-kbd-hint mono muted">Ctrl+Enter для проверки</span>
+      </div>
+
+      <div class="da-pass-bar" data-da-pass-bar hidden={!initSolved}>
+        <span class="mono da-pass-msg" data-da-pass-msg>
+          {initSolved ? `✓ Задача #${initTask.num} зачтена` : ''}
+        </span>
+        {initFrontierIdx < track.tasks.length - 1 ? (
+          <button type="button" class="btn primary da-next-cta" data-da-next-cta>
+            Следующая задача #{initTask.num + 1} →
+          </button>
+        ) : (
+          <a href={`/tasks/${peerSlug}`} class="btn primary da-next-cta" data-da-finish-link>
+            Перейти к {peerTitle} →
+          </a>
+        )}
+      </div>
+
+      <div class="py-cases" data-da-cases hidden></div>
+
+      <div class="py-out-wrap" data-da-out-wrap hidden>
+        <div class="py-out-hdr mono muted">вывод (stdout)</div>
+        <pre class="py-out mono" data-da-out></pre>
+      </div>
+
+      <pre class="py-err mono" data-da-err hidden></pre>
+    </section>
+  </div>
+
+  <footer class="da-credit mono muted">{attribution}</footer>
+
+  <dialog
+    id="da-free-dialog"
+    class="da-free-dlg"
+    data-da-free-dialog
+    closedby="any"
+    aria-labelledby="da-free-dlg-title"
+  >
+    <div class="win-bar da-free-bar">
+      <span class="win-title" id="da-free-dlg-title">Свободное прохождение</span>
+      <form method="dialog" class="da-free-close-form">
+        <button type="submit" value="close" class="da-dlg-close-btn" aria-label="Закрыть">
+          <PixelIcon name="close" size={11} />
+        </button>
+      </form>
+    </div>
+    <div class="da-free-body">
+      <div class="da-free-warn">
+        <span class="da-free-warn-ico" aria-hidden="true">
+          <PixelIcon name="warn" size={18} />
+        </span>
+        <div class="da-free-warn-copy">
+          <h2 class="da-free-heading">Открыть все {track.tasks.length} задач сразу?</h2>
+          <p class="da-free-text">
+            Задачи в этом тренажёре выстроены в логическую цепочку: каждая следующая опирается на приёмы из предыдущих. Но если вы уже имеете навыки в {libName}, можете проходить свободно и открывать любые номера.
+          </p>
+        </div>
+      </div>
+      <p class="muted da-free-note">
+        Вернуться к прохождению по порядку можно в любой момент здесь же, в карте задач.
+      </p>
+      <div class="da-free-actions">
+        <form method="dialog">
+          <button type="submit" value="cancel" class="btn da-free-act-btn" autofocus>
+            Остаться по порядку
+          </button>
+        </form>
+        <button type="button" class="btn primary da-free-act-btn" data-da-free-confirm>
+          Включить свободное прохождение
+        </button>
+      </div>
+    </div>
+  </dialog>
+
+  <script type="application/json" id="da-bootstrap" set:html={bootstrapPayload} />
+</section>
+
+<script>
+  import { createPyEditor } from '../scripts/py-editor';
+  import { resolveRunError, runPython, warmupPyodide } from '../scripts/py-runner';
+
+  (() => {
+    const root = document.querySelector('[data-da-root]');
+    const bootEl = document.getElementById('da-bootstrap');
+    if (!(root instanceof HTMLElement) || !bootEl?.textContent) return;
+
+    let boot;
+    try {
+      boot = JSON.parse(bootEl.textContent);
+    } catch {
+      return;
+    }
+
+    const STORAGE_KEY = 'sp_task_bank_v1';
+    const FREE_MODE_KEY = 'sp_drill_free_mode_v1';
+    const {
+      trackId,
+      shortTitle,
+      peerSlug,
+      peerTitle,
+      packages,
+      chapters,
+      tasks,
+      initialTasks,
+      isLoggedIn,
+      difficultyLabels,
+    } = boot;
+
+    const statusEl = root.querySelector('[data-da-status]');
+    let isRunning = false;
+
+    const setStatus = (phase, detail) => {
+      if (!(statusEl instanceof HTMLElement)) return;
+      statusEl.textContent = detail;
+      statusEl.classList.toggle('is-ready', phase === 'ready');
+      statusEl.classList.toggle(
+        'is-busy',
+        phase === 'core' || phase === 'packages' || phase === 'running',
+      );
+    };
+
+    void warmupPyodide(packages, (phase, detail) => {
+      if (!isRunning) {
+        setStatus(phase, phase === 'ready' ? `✓ ${detail}` : detail);
+      }
+    });
+
+    const loadFreeMode = () => {
+      try {
+        const raw = localStorage.getItem(FREE_MODE_KEY);
+        if (!raw) return false;
+        const parsed = JSON.parse(raw);
+        return Boolean(parsed && typeof parsed === 'object' && parsed[trackId]);
+      } catch {
+        return false;
+      }
+    };
+
+    const saveFreeMode = (enabled) => {
+      let nextMap = {};
+      try {
+        const raw = localStorage.getItem(FREE_MODE_KEY);
+        const parsed = raw ? JSON.parse(raw) : {};
+        if (parsed && typeof parsed === 'object') nextMap = { ...parsed };
+      } catch {}
+      nextMap[trackId] = Boolean(enabled);
+      try {
+        localStorage.setItem(FREE_MODE_KEY, JSON.stringify(nextMap));
+      } catch {}
+    };
+
+    const tasksMap = { ...(initialTasks || {}) };
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed.tasks === 'object' && parsed.tasks) {
+          for (const t of tasks) {
+            const loc = parsed.tasks[t.id];
+            const srv = tasksMap[t.id];
+            if (!loc) continue;
+            if (!srv) {
+              tasksMap[t.id] = loc;
+            } else {
+              const solved = Boolean(srv.solved || loc.solved);
+              const attempts = Math.max(srv.attempts || 0, loc.attempts || 0);
+              const locNewer = Boolean(loc.updatedAt && (!srv.updatedAt || loc.updatedAt > srv.updatedAt));
+              const src = (loc.solved && !srv.solved) || (!(srv.solved && !loc.solved) && locNewer) ? loc : srv;
+              tasksMap[t.id] = {
+                ...src,
+                attempts,
+                ...(solved ? { solved: true } : {}),
+                ...(srv.solvedAt || loc.solvedAt ? { solvedAt: srv.solvedAt || loc.solvedAt } : {}),
+              };
+            }
+          }
+        }
+      }
+    } catch {}
+
+    const saveTaskEntry = (taskId, entry) => {
+      tasksMap[taskId] = entry;
+      let mergedAll = {};
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        const parsed = raw ? JSON.parse(raw) : {};
+        mergedAll = parsed && typeof parsed.tasks === 'object' && parsed.tasks ? { ...parsed.tasks } : {};
+      } catch {}
+      mergedAll[taskId] = entry;
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify({ tasks: mergedAll }));
+        window.dispatchEvent(new CustomEvent('sp:tasks-synced', { detail: { tasks: mergedAll } }));
+      } catch {}
+
+      if (isLoggedIn) {
+        fetch('/api/cabinet/progress', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          keepalive: true,
+          body: JSON.stringify({ tasks: { [taskId]: entry } }),
+        }).catch(() => {});
+      }
+    };
+
+    const getSolvedCount = () => tasks.filter((t) => Boolean(tasksMap[t.id]?.solved)).length;
+
+    const getFrontierIdx = () => {
+      for (let i = 0; i < tasks.length; i++) {
+        if (!tasksMap[tasks[i].id]?.solved) return i;
+      }
+      return Math.max(0, tasks.length - 1);
+    };
+
+    const chapterById = Object.fromEntries(chapters.map((c) => [c.id, c]));
+
+    const editorHost = root.querySelector('[data-da-editor-host]');
+    const runBtn = root.querySelector('[data-da-run]');
+    const resetBtn = root.querySelector('[data-da-reset]');
+    const casesEl = root.querySelector('[data-da-cases]');
+    const outWrapEl = root.querySelector('[data-da-out-wrap]');
+    const outEl = root.querySelector('[data-da-out]');
+    const errEl = root.querySelector('[data-da-err]');
+
+    const prevBtn = root.querySelector('[data-da-prev]');
+    const nextBtn = root.querySelector('[data-da-next]');
+    const mapBtn = root.querySelector('[data-da-map-btn]');
+    const mapDrawer = root.querySelector('[data-da-map-drawer]');
+    const mapCloseBtn = root.querySelector('[data-da-map-close]');
+    const freeBtn = root.querySelector('[data-da-free-btn]');
+    const freeLabel = root.querySelector('[data-da-free-label]');
+    const freeDialog = root.querySelector('[data-da-free-dialog]');
+    const freeConfirmBtn = root.querySelector('[data-da-free-confirm]');
+    const strictLegEls = [...root.querySelectorAll('[data-da-strict-leg]')];
+    const lockNote = root.querySelector('[data-da-lock-note]');
+    const lockText = root.querySelector('[data-da-lock-text]');
+    const lockDismiss = root.querySelector('[data-da-lock-dismiss]');
+
+    const solvedEl = root.querySelector('[data-da-solved]');
+    const progEl = root.querySelector('[data-da-prog]');
+    const chLblEl = root.querySelector('[data-da-chapter-lbl]');
+
+    const numChipEl = root.querySelector('[data-da-num-chip]');
+    const diffChipEl = root.querySelector('[data-da-diff]');
+    const solvedChipEl = root.querySelector('[data-da-solved-chip]');
+    const titleEl = root.querySelector('[data-da-title]');
+    const promptEl = root.querySelector('[data-da-prompt]');
+    const samplesEl = root.querySelector('[data-da-samples]');
+
+    const hintBtn = root.querySelector('[data-da-hint-btn]');
+    const solBtn = root.querySelector('[data-da-sol-btn]');
+    const hintBox = root.querySelector('[data-da-hint-box]');
+    const hintTextEl = root.querySelector('[data-da-hint-text]');
+    const solBox = root.querySelector('[data-da-sol-box]');
+    const solCodeEl = root.querySelector('[data-da-sol-code]');
+    const solExpEl = root.querySelector('[data-da-sol-exp]');
+
+    const passBar = root.querySelector('[data-da-pass-bar]');
+    const cellEls = [...root.querySelectorAll('[data-da-jump]')];
+
+    if (!(editorHost instanceof HTMLElement) || !(runBtn instanceof HTMLButtonElement)) return;
+
+    const drafts = {};
+    let freeMode = loadFreeMode();
+    let curIdx = getFrontierIdx();
+
+    const renderInlineCode = (target, text) => {
+      if (!(target instanceof HTMLElement)) return;
+      target.replaceChildren();
+      const parts = String(text ?? '').split(/(`[^`]+`)/g);
+      for (const part of parts) {
+        if (!part) continue;
+        if (part.startsWith('`') && part.endsWith('`') && part.length >= 2) {
+          const code = document.createElement('code');
+          code.className = 'mono';
+          code.textContent = part.slice(1, -1);
+          target.append(code);
+        } else {
+          target.append(document.createTextNode(part));
+        }
+      }
+    };
+
+    const clearOutputs = () => {
+      if (casesEl instanceof HTMLElement) {
+        casesEl.replaceChildren();
+        casesEl.hidden = true;
+      }
+      if (outWrapEl instanceof HTMLElement) outWrapEl.hidden = true;
+      if (outEl instanceof HTMLElement) outEl.textContent = '';
+      if (errEl instanceof HTMLElement) {
+        errEl.textContent = '';
+        errEl.hidden = true;
+      }
+    };
+
+    const parseHashNum = () => {
+      const m = window.location.hash.match(/^#(\d+)$/);
+      if (!m) return null;
+      const n = Number.parseInt(m[1], 10);
+      return Number.isFinite(n) ? n : null;
+    };
+
+    const setHashNum = (num) => {
+      const targetHash = `#${num}`;
+      if (window.location.hash !== targetHash) {
+        try {
+          window.history.replaceState(null, '', targetHash);
+        } catch {
+          window.location.hash = targetHash;
+        }
+      }
+    };
+
+    const showLockWarning = (requestedNum, frontierNum) => {
+      if (lockNote instanceof HTMLElement && lockText instanceof HTMLElement) {
+        lockText.textContent = `Задача #${requestedNum} пока закрыта — задачи открываются строго по порядку. Сейчас доступна #${frontierNum}.`;
+        lockNote.hidden = false;
+      }
+    };
+
+    const hideLockWarning = () => {
+      if (lockNote instanceof HTMLElement) lockNote.hidden = true;
+    };
+
+    const updatePassBanner = (task, solvedNow) => {
+      if (!(passBar instanceof HTMLElement)) return;
+      passBar.hidden = !solvedNow;
+      if (!solvedNow) return;
+
+      const msgEl = document.createElement('span');
+      msgEl.className = 'mono da-pass-msg';
+      const isLast = task.num >= tasks.length;
+      msgEl.textContent = isLast
+        ? `Все ${tasks.length} задач ${shortTitle} пройдены!`
+        : `✓ Задача #${task.num} зачтена`;
+
+      let actionEl;
+      if (!isLast) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'btn primary da-next-cta';
+        btn.textContent = `Следующая задача #${task.num + 1} →`;
+        btn.addEventListener('click', () => {
+          openTask(task.num, { focusEditor: true });
+        });
+        actionEl = btn;
+      } else {
+        const a = document.createElement('a');
+        a.href = `/tasks/${peerSlug}`;
+        a.className = 'btn primary da-next-cta';
+        a.textContent = `Перейти к ${peerTitle} →`;
+        actionEl = a;
+      }
+
+      passBar.replaceChildren(msgEl, actionEl);
+    };
+
+    const refreshNavAndMap = () => {
+      const solvedTotal = getSolvedCount();
+      const frontier = getFrontierIdx();
+      const task = tasks[curIdx];
+      const curSolved = Boolean(tasksMap[task.id]?.solved);
+
+      if (solvedEl) solvedEl.textContent = String(solvedTotal);
+      if (progEl instanceof HTMLProgressElement) progEl.value = solvedTotal;
+      if (prevBtn instanceof HTMLButtonElement) prevBtn.disabled = curIdx <= 0;
+      if (nextBtn instanceof HTMLButtonElement) {
+        const canGoNext = curIdx < tasks.length - 1 && (freeMode || curIdx < frontier || curSolved);
+        nextBtn.disabled = !canGoNext;
+        nextBtn.title = canGoNext
+          ? ''
+          : curIdx >= tasks.length - 1
+            ? ''
+            : 'Решите текущую задачу, чтобы открыть следующую';
+      }
+
+      if (freeBtn instanceof HTMLButtonElement) {
+        freeBtn.classList.toggle('is-active', freeMode);
+        freeBtn.setAttribute('aria-pressed', freeMode ? 'true' : 'false');
+      }
+      if (freeLabel instanceof HTMLElement) {
+        freeLabel.textContent = freeMode ? 'Свободное прохождение: вкл' : 'Свободное прохождение';
+      }
+      for (const leg of strictLegEls) {
+        if (leg instanceof HTMLElement) leg.hidden = freeMode;
+      }
+
+      for (const el of cellEls) {
+        if (!(el instanceof HTMLButtonElement)) continue;
+        const idx = Number.parseInt(el.dataset.daJump || '-1', 10);
+        if (!Number.isFinite(idx) || idx < 0 || idx >= tasks.length) continue;
+        const t = tasks[idx];
+        const solved = Boolean(tasksMap[t.id]?.solved);
+        const locked = !freeMode && idx > frontier;
+        const isCur = idx === curIdx;
+        const isFrontier = !freeMode && idx === frontier && !solved;
+
+        el.disabled = locked;
+        el.classList.toggle('is-solved', solved);
+        el.classList.toggle('is-current', isCur);
+        el.classList.toggle('is-frontier', isFrontier);
+        el.classList.toggle('is-locked', locked);
+        if (isCur) el.setAttribute('aria-current', 'step');
+        else el.removeAttribute('aria-current');
+        el.title = locked
+          ? `Закрыта: сначала решите #${tasks[frontier].num}`
+          : `#${t.num} · ${t.title}`;
+      }
+    };
+
+    const refreshTaskHelpButtons = (task) => {
+      const entry = tasksMap[task.id];
+      const solved = Boolean(entry?.solved);
+      const attempts = entry?.attempts ?? 0;
+      const canShowSol = solved || attempts >= 2;
+
+      if (solBtn instanceof HTMLButtonElement) {
+        solBtn.disabled = !canShowSol;
+        solBtn.textContent = canShowSol ? 'Эталонное решение' : `Решение (попыток ${attempts}/2)`;
+        solBtn.title = canShowSol ? '' : 'Откроется после 2 проверок или успешного решения';
+      }
+    };
+
+    const editor = createPyEditor(editorHost, {
+      value: tasksMap[tasks[curIdx].id]?.code || tasks[curIdx].starterCode,
+      minLines: 7,
+      maxLines: 20,
+      ariaLabel: `Код Python для ${shortTitle}`,
+      packages,
+      onChange: (val) => {
+        drafts[tasks[curIdx].id] = val;
+      },
+      onRun: () => {
+        if (!isRunning) void runChecks();
+      },
+    });
+
+    const openTask = (targetIdx, opts = {}) => {
+      const frontier = getFrontierIdx();
+      let nextIdx = targetIdx;
+      if (nextIdx < 0) nextIdx = 0;
+      if (nextIdx >= tasks.length) nextIdx = tasks.length - 1;
+      if (!freeMode && nextIdx > frontier) {
+        showLockWarning(tasks[nextIdx].num, tasks[frontier].num);
+        nextIdx = frontier;
+      } else if (!opts.keepLockNote) {
+        hideLockWarning();
+      }
+
+      const prevTask = tasks[curIdx];
+      if (prevTask && !opts.skipDraftSave) {
+        drafts[prevTask.id] = editor.getValue();
+      }
+
+      curIdx = nextIdx;
+      const task = tasks[curIdx];
+      const chapter = chapterById[task.chapter] || chapters[0];
+      const entry = tasksMap[task.id];
+      const solved = Boolean(entry?.solved);
+
+      setHashNum(task.num);
+
+      if (chLblEl && chapter) chLblEl.textContent = `Глава ${chapter.num}: ${chapter.title}`;
+      if (numChipEl) numChipEl.textContent = `Задача #${task.num} из ${tasks.length}`;
+      if (diffChipEl) diffChipEl.textContent = difficultyLabels[task.difficulty] || task.difficulty;
+      if (solvedChipEl) {
+        solvedChipEl.textContent = solved ? '✓ Решена · +5 XP' : 'Не решена';
+        solvedChipEl.classList.toggle('is-ok', solved);
+      }
+      if (titleEl) titleEl.textContent = task.title;
+      renderInlineCode(promptEl, task.prompt);
+
+      if (samplesEl instanceof HTMLElement) {
+        samplesEl.replaceChildren();
+        const cases = Array.isArray(task.sampleCases) ? task.sampleCases : [];
+        samplesEl.hidden = cases.length === 0;
+        for (const sc of cases) {
+          const row = document.createElement('div');
+          row.className = 'da-sample';
+          const lbl = document.createElement('span');
+          lbl.className = 'da-sample-lbl mono muted';
+          lbl.textContent = `${sc.label}:`;
+          const code = document.createElement('code');
+          code.className = 'da-sample-code mono';
+          code.textContent = `${sc.input} → ${sc.expected}`;
+          row.append(lbl, code);
+          samplesEl.append(row);
+        }
+      }
+
+      renderInlineCode(hintTextEl, task.hint);
+      if (solCodeEl) solCodeEl.textContent = task.solutionCode;
+      if (solExpEl) renderInlineCode(solExpEl, task.explanation);
+
+      if (hintBox instanceof HTMLElement) hintBox.hidden = true;
+      if (hintBtn instanceof HTMLButtonElement) hintBtn.setAttribute('aria-expanded', 'false');
+      if (solBox instanceof HTMLElement) solBox.hidden = true;
+      if (solBtn instanceof HTMLButtonElement) solBtn.setAttribute('aria-expanded', 'false');
+
+      refreshTaskHelpButtons(task);
+      updatePassBanner(task, solved);
+      clearOutputs();
+      editor.setError(null);
+
+      const nextCode =
+        typeof drafts[task.id] === 'string' && drafts[task.id].length > 0
+          ? drafts[task.id]
+          : entry?.code || task.starterCode;
+      editor.setValue(nextCode, true);
+
+      refreshNavAndMap();
+
+      if (opts.focusEditor) {
+        editor.focus();
+      }
+    };
+
+    const runChecks = async () => {
+      if (isRunning) return;
+      isRunning = true;
+      runBtn.disabled = true;
+      clearOutputs();
+      editor.setError(null);
+
+      const task = tasks[curIdx];
+      const studentCode = editor.getValue();
+      drafts[task.id] = studentCode;
+
+      const res = await runPython(
+        {
+          code: studentCode,
+          packages,
+          setupCode: task.setupCode || '',
+          testCode: task.testCode,
+          mode: 'tests',
+        },
+        (phase, detail) => {
+          setStatus(phase, detail);
+        },
+      );
+
+      if (casesEl instanceof HTMLElement && (res.cases.length > 0 || res.error)) {
+        casesEl.replaceChildren();
+        const head = document.createElement('div');
+        head.className = `py-cases-head mono ${res.ok ? 'is-ok' : 'is-bad'}`;
+        head.textContent = res.ok
+          ? `✓ Все проверки пройдены (${res.passed}/${res.total})`
+          : res.error
+            ? '× Ошибка выполнения'
+            : `× Пройдено ${res.passed} из ${res.total}`;
+        casesEl.appendChild(head);
+
+        for (const c of res.cases) {
+          const row = document.createElement('div');
+          row.className = `py-case-row mono ${c.ok ? 'is-ok' : 'is-bad'}`;
+          const mark = document.createElement('span');
+          mark.className = 'py-case-mark';
+          mark.textContent = c.ok ? '✓' : '×';
+          const nameEl = document.createElement('span');
+          nameEl.className = 'py-case-name';
+          nameEl.textContent = c.name;
+          row.append(mark, nameEl);
+          if (!c.ok && c.error) {
+            const errLine = document.createElement('span');
+            errLine.className = 'py-case-err';
+            errLine.textContent = c.error;
+            row.appendChild(errLine);
+          }
+          casesEl.appendChild(row);
+        }
+        casesEl.hidden = false;
+      }
+
+      if (outWrapEl instanceof HTMLElement && outEl instanceof HTMLElement && res.stdout.trim()) {
+        outEl.textContent = res.stdout.trimEnd();
+        outWrapEl.hidden = false;
+      }
+
+      if (errEl instanceof HTMLElement && res.error) {
+        errEl.textContent = res.error;
+        errEl.hidden = false;
+      }
+      editor.setError(resolveRunError(res));
+
+      setStatus(
+        res.ok || res.total === 0 ? 'ready' : 'idle',
+        res.total > 0 ? `Пройдено ${res.passed}/${res.total} · ${res.ms} мс` : `${res.ms} мс`,
+      );
+
+      const prevEntry = tasksMap[task.id] || { attempts: 0 };
+      const wasSolved = Boolean(prevEntry.solved);
+      const solvedNow = wasSolved || Boolean(res.ok);
+      const nowIso = new Date().toISOString();
+      const nextEntry = {
+        ...prevEntry,
+        attempts: (prevEntry.attempts || 0) + 1,
+        lastOk: Boolean(res.ok),
+        code: studentCode,
+        updatedAt: nowIso,
+        ...(solvedNow ? { solved: true } : {}),
+        ...(solvedNow ? { solvedAt: prevEntry.solvedAt || nowIso } : {}),
+      };
+
+      saveTaskEntry(task.id, nextEntry);
+
+      if (res.ok && !wasSolved) {
+        window.__spNotifyXp?.({ delta: 5, label: `${shortTitle} #${task.num}` });
+      }
+
+      if (solvedChipEl) {
+        solvedChipEl.textContent = solvedNow ? '✓ Решена · +5 XP' : 'Не решена';
+        solvedChipEl.classList.toggle('is-ok', solvedNow);
+      }
+
+      refreshTaskHelpButtons(task);
+      updatePassBanner(task, solvedNow);
+      refreshNavAndMap();
+
+      isRunning = false;
+      runBtn.disabled = false;
+    };
+
+    const requestedNum = parseHashNum();
+    if (requestedNum !== null) {
+      openTask(requestedNum - 1, { keepLockNote: true, skipDraftSave: true });
+    } else {
+      openTask(getFrontierIdx(), { skipDraftSave: true });
+    }
+
+    runBtn.addEventListener('click', () => {
+      void runChecks();
+    });
+
+    if (resetBtn instanceof HTMLButtonElement) {
+      resetBtn.addEventListener('click', () => {
+        const task = tasks[curIdx];
+        drafts[task.id] = task.starterCode;
+        editor.setValue(task.starterCode, true);
+        clearOutputs();
+        editor.setError(null);
+        setStatus('ready', 'Шаблон восстановлен');
+      });
+    }
+
+    if (prevBtn instanceof HTMLButtonElement) {
+      prevBtn.addEventListener('click', () => {
+        if (curIdx > 0) openTask(curIdx - 1);
+      });
+    }
+
+    if (nextBtn instanceof HTMLButtonElement) {
+      nextBtn.addEventListener('click', () => {
+        const frontier = getFrontierIdx();
+        const curSolved = Boolean(tasksMap[tasks[curIdx].id]?.solved);
+        if (curIdx < tasks.length - 1 && (freeMode || curIdx < frontier || curSolved)) {
+          openTask(curIdx + 1);
+        }
+      });
+    }
+
+    const setMapOpen = (open) => {
+      if (!(mapDrawer instanceof HTMLElement) || !(mapBtn instanceof HTMLButtonElement)) return;
+      mapDrawer.hidden = !open;
+      mapBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+    };
+
+    if (mapBtn instanceof HTMLButtonElement && mapDrawer instanceof HTMLElement) {
+      mapBtn.addEventListener('click', () => {
+        setMapOpen(mapDrawer.hidden);
+      });
+    }
+
+    if (mapCloseBtn instanceof HTMLButtonElement) {
+      mapCloseBtn.addEventListener('click', () => {
+        setMapOpen(false);
+        if (mapBtn instanceof HTMLButtonElement) mapBtn.focus();
+      });
+    }
+
+    if (freeBtn instanceof HTMLButtonElement) {
+      freeBtn.addEventListener('click', () => {
+        if (!freeMode) {
+          if (freeDialog instanceof HTMLDialogElement) {
+            freeDialog.showModal();
+          }
+          return;
+        }
+        freeMode = false;
+        saveFreeMode(false);
+        const frontier = getFrontierIdx();
+        if (curIdx > frontier) {
+          openTask(frontier);
+        } else {
+          refreshNavAndMap();
+        }
+      });
+    }
+
+    if (freeConfirmBtn instanceof HTMLButtonElement) {
+      freeConfirmBtn.addEventListener('click', () => {
+        freeMode = true;
+        saveFreeMode(true);
+        hideLockWarning();
+        if (freeDialog instanceof HTMLDialogElement && freeDialog.open) {
+          freeDialog.close('confirm');
+        }
+        refreshNavAndMap();
+      });
+    }
+
+    document.addEventListener('keydown', (e) => {
+      if (freeDialog instanceof HTMLDialogElement && freeDialog.open) return;
+      if (e.key === 'Escape' && mapDrawer instanceof HTMLElement && !mapDrawer.hidden) {
+        setMapOpen(false);
+        if (mapBtn instanceof HTMLButtonElement) mapBtn.focus();
+      }
+    });
+
+    for (const el of cellEls) {
+      if (!(el instanceof HTMLButtonElement)) continue;
+      el.addEventListener('click', () => {
+        const idx = Number.parseInt(el.dataset.daJump || '-1', 10);
+        if (!Number.isFinite(idx) || idx < 0) return;
+        openTask(idx);
+        setMapOpen(false);
+      });
+    }
+
+    if (hintBtn instanceof HTMLButtonElement && hintBox instanceof HTMLElement) {
+      hintBtn.addEventListener('click', () => {
+        const nextOpen = hintBox.hidden;
+        hintBox.hidden = !nextOpen;
+        hintBtn.setAttribute('aria-expanded', nextOpen ? 'true' : 'false');
+      });
+    }
+
+    if (solBtn instanceof HTMLButtonElement && solBox instanceof HTMLElement) {
+      solBtn.addEventListener('click', () => {
+        if (solBtn.disabled) return;
+        const nextOpen = solBox.hidden;
+        solBox.hidden = !nextOpen;
+        solBtn.setAttribute('aria-expanded', nextOpen ? 'true' : 'false');
+      });
+    }
+
+    if (lockDismiss instanceof HTMLButtonElement) {
+      lockDismiss.addEventListener('click', hideLockWarning);
+    }
+
+    window.addEventListener('hashchange', () => {
+      const n = parseHashNum();
+      if (n !== null) {
+        openTask(n - 1, { keepLockNote: true });
+      }
+    });
+  })();
+</script>
+
+<style>
+  .da-shell {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 1rem;
+  }
+
+  .da-nav-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.6rem;
+    flex-wrap: wrap;
+  }
+
+  .da-nav-btn {
+    min-height: 44px;
+    padding-inline: 0.85rem;
+  }
+
+  .da-topbar {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.9rem;
+    padding: 1rem 1.15rem;
+  }
+
+  @media (min-width: 820px) {
+    .da-topbar {
+      grid-template-columns: minmax(0, 1fr) auto;
+      align-items: center;
+    }
+  }
+
+  .da-top-left {
+    display: grid;
+    gap: 0.45rem;
+    min-width: 0;
+  }
+
+  .da-title-row {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    flex-wrap: wrap;
+  }
+
+  .da-track-ico {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 44px;
+    height: 44px;
+    border: 2px solid var(--accent-ink);
+    color: var(--accent-ink);
+    background: color-mix(in srgb, var(--accent) 12%, var(--panel));
+    flex: none;
+  }
+
+  .da-track-ico.is-pd {
+    border-color: var(--accent-2);
+    color: var(--accent-2);
+    background: color-mix(in srgb, var(--accent-2) 12%, var(--panel));
+  }
+
+  .da-title {
+    margin: 0;
+    font-family: var(--font-pixel);
+    font-size: clamp(1.5rem, 3vw, 2rem);
+    line-height: 1.05;
+  }
+
+  .da-prog-row {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 0.75rem;
+    flex-wrap: wrap;
+    font-size: 0.86rem;
+  }
+
+  .da-prog-cnt {
+    font-size: 0.9rem;
+  }
+
+  .da-prog {
+    appearance: none;
+    -webkit-appearance: none;
+    display: block;
+    inline-size: 100%;
+    block-size: 10px;
+    border: 2px solid var(--line);
+    background: var(--panel-2);
+    overflow: clip;
+    --da-prog-fill: var(--ok);
+  }
+
+  .da-prog.is-accent2 {
+    --da-prog-fill: var(--accent-2);
+  }
+
+  .da-prog::-webkit-progress-bar {
+    background: transparent;
+  }
+
+  .da-prog::-webkit-progress-value {
+    background: var(--da-prog-fill);
+    transition: inline-size 0.25s ease;
+  }
+
+  .da-prog::-moz-progress-bar {
+    background: var(--da-prog-fill);
+  }
+
+  .da-top-controls {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0.45rem;
+  }
+
+  @media (min-width: 820px) {
+    .da-top-controls {
+      display: flex;
+      align-items: center;
+    }
+  }
+
+  .da-ctrl-btn {
+    min-height: 44px;
+    justify-content: center;
+    gap: 0.35rem;
+    padding: 0.42rem 0.55rem;
+    font-size: clamp(0.95rem, 3.6vw, 1.15rem);
+    white-space: nowrap;
+  }
+
+  @media (min-width: 820px) {
+    .da-ctrl-btn {
+      padding: 0.45rem 0.85rem;
+      font-size: 1.15rem;
+    }
+  }
+
+  .da-map-toggle :global(svg) {
+    flex-shrink: 0;
+  }
+
+  .da-map-drawer {
+    padding: 1rem 1.15rem;
+    display: grid;
+    gap: 0.9rem;
+  }
+
+  .da-map-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    flex-wrap: wrap;
+  }
+
+  .da-map-legend {
+    display: flex;
+    align-items: center;
+    gap: 0.85rem;
+    flex-wrap: wrap;
+    font-size: 0.78rem;
+  }
+
+  .da-leg-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+  }
+
+  .da-leg-item[hidden] {
+    display: none;
+  }
+
+  .da-dot {
+    display: inline-block;
+    width: 11px;
+    height: 11px;
+    border: 1.5px solid var(--line);
+    background: var(--panel-2);
+  }
+
+  .da-dot.is-solved {
+    background: var(--ok);
+    border-color: var(--ok);
+  }
+
+  .da-dot.is-current {
+    background: var(--accent-bg);
+    border-color: var(--accent-ink);
+  }
+
+  .da-dot.is-frontier {
+    border-color: var(--accent-ink);
+    background: color-mix(in srgb, var(--accent) 22%, var(--panel));
+  }
+
+  .da-dot.is-locked {
+    opacity: 0.42;
+  }
+
+  .da-map-actions {
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+    flex-wrap: wrap;
+  }
+
+  .da-free-btn {
+    min-height: 38px;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    white-space: nowrap;
+  }
+
+  .da-free-btn.is-active {
+    border-color: var(--ok);
+    color: var(--ok);
+    background: color-mix(in srgb, var(--ok) 14%, var(--panel));
+  }
+
+  .da-map-close {
+    min-height: 38px;
+  }
+
+  @media (max-width: 639px) {
+    .da-free-btn,
+    .da-map-close {
+      min-height: 44px;
+    }
+  }
+
+  .da-free-dlg {
+    width: min(560px, calc(100vw - 1.5rem));
+    max-width: none;
+    max-height: min(88dvh, 620px);
+    margin: auto;
+    padding: 0;
+    border: 2px solid var(--line);
+    background: var(--panel);
+    color: var(--fg);
+    box-shadow: var(--shadow);
+    overflow: hidden;
+  }
+
+  .da-free-dlg[open] {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .da-free-dlg:modal {
+    overscroll-behavior: contain;
+  }
+
+  .da-free-dlg::backdrop {
+    background: var(--backdrop);
+    backdrop-filter: blur(4px);
+    overscroll-behavior: contain;
+  }
+
+  .da-free-bar {
+    flex: none;
+    padding-right: 0.45rem;
+  }
+
+  .da-free-close-form {
+    margin: 0;
+    display: flex;
+  }
+
+  .da-dlg-close-btn {
+    width: 32px;
+    height: 30px;
+    padding: 0;
+    display: grid;
+    place-items: center;
+    background: var(--panel);
+    color: var(--fg);
+    border: 2px solid var(--line);
+    cursor: pointer;
+  }
+
+  .da-dlg-close-btn:hover {
+    background: var(--accent-bg);
+    color: var(--on-accent);
+  }
+
+  .da-free-body {
+    padding: 1rem 1.15rem 1.15rem;
+    display: grid;
+    gap: 0.85rem;
+    overflow-y: auto;
+    min-width: 0;
+  }
+
+  .da-free-warn {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.7rem;
+    padding: 0.8rem 0.9rem;
+    border: 2px solid color-mix(in srgb, var(--accent-3) 78%, var(--line));
+    background: color-mix(in srgb, var(--accent-3) 14%, var(--panel-2));
+    min-width: 0;
+  }
+
+  .da-free-warn-ico {
+    flex: none;
+    margin-top: 0.1rem;
+    color: color-mix(in srgb, var(--accent-3) 72%, var(--fg));
+  }
+
+  .da-free-warn-copy {
+    min-width: 0;
+  }
+
+  .da-free-heading {
+    margin: 0 0 0.35rem;
+    font-size: 1rem;
+    font-weight: 700;
+    line-height: 1.3;
+  }
+
+  .da-free-text {
+    margin: 0;
+    font-size: 0.92rem;
+    line-height: 1.5;
+  }
+
+  .da-free-note {
+    margin: 0;
+    font-size: 0.84rem;
+    line-height: 1.45;
+  }
+
+  .da-free-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 0.55rem;
+    flex-wrap: wrap;
+  }
+
+  .da-free-actions form {
+    margin: 0;
+  }
+
+  .da-free-act-btn {
+    min-height: 44px;
+    padding: 0.45rem 0.9rem;
+    justify-content: center;
+  }
+
+  @media (max-width: 520px) {
+    .da-free-actions {
+      flex-direction: column-reverse;
+      align-items: stretch;
+    }
+
+    .da-free-actions .da-free-act-btn {
+      width: 100%;
+    }
+  }
+
+  .da-chapters-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.75rem;
+  }
+
+  @media (min-width: 860px) {
+    .da-chapters-grid {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+
+  .da-ch-card {
+    border: 1.5px solid color-mix(in srgb, var(--line) 45%, transparent);
+    background: color-mix(in srgb, var(--panel-2) 65%, var(--bg));
+    padding: 0.75rem 0.85rem;
+    display: grid;
+    gap: 0.55rem;
+    min-width: 0;
+  }
+
+  .da-ch-head {
+    display: flex;
+    align-items: baseline;
+    gap: 0.55rem;
+    flex-wrap: wrap;
+  }
+
+  .da-ch-num {
+    font-size: 0.76rem;
+    text-transform: uppercase;
+  }
+
+  .da-ch-title {
+    margin: 0;
+    font-size: 0.94rem;
+    font-weight: 700;
+  }
+
+  .da-cells-row {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 0.38rem;
+  }
+
+  @media (min-width: 1080px) {
+    .da-cells-row {
+      grid-template-columns: repeat(10, minmax(0, 1fr));
+    }
+  }
+
+  .da-cell {
+    min-height: 44px;
+    border: 1.5px solid var(--line);
+    background: var(--panel);
+    color: var(--fg);
+    font-size: 0.82rem;
+    font-weight: 700;
+    cursor: pointer;
+    padding: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    transition: transform 0.12s ease, border-color 0.12s ease, background 0.12s ease;
+  }
+
+  @media (min-width: 1080px) {
+    .da-cell {
+      min-height: 36px;
+    }
+  }
+
+  .da-cell:hover:not(:disabled) {
+    border-color: var(--accent-ink);
+    transform: translateY(-1px);
+  }
+
+  .da-cell.is-solved {
+    border-color: var(--ok);
+    background: color-mix(in srgb, var(--ok) 18%, var(--panel));
+    color: var(--ok);
+  }
+
+  .da-cell.is-frontier:not(.is-solved) {
+    border-color: var(--accent-ink);
+    background: color-mix(in srgb, var(--accent) 16%, var(--panel));
+  }
+
+  .da-cell.is-current {
+    border-width: 2px;
+    border-color: var(--accent-ink);
+    background: var(--accent-bg);
+    color: var(--on-accent);
+  }
+
+  .da-cell.is-locked,
+  .da-cell:disabled {
+    opacity: 0.42;
+    cursor: not-allowed;
+    border-style: dashed;
+  }
+
+  .da-lock-note {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    flex-wrap: wrap;
+    padding: 0.7rem 0.95rem;
+    border-color: var(--accent-2);
+    font-size: 0.85rem;
+  }
+
+  .da-split {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 1rem;
+    align-items: start;
+  }
+
+  @media (min-width: 960px) {
+    .da-split {
+      grid-template-columns: minmax(0, 0.94fr) minmax(0, 1.06fr);
+    }
+  }
+
+  .da-task-card,
+  .da-editor-card {
+    padding: 1.05rem 1.15rem;
+    display: grid;
+    gap: 0.85rem;
+    min-width: 0;
+  }
+
+  .da-task-meta {
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+    flex-wrap: wrap;
+  }
+
+  .da-status-chip.is-ok {
+    border-color: var(--ok);
+    color: var(--ok);
+    background: color-mix(in srgb, var(--ok) 12%, var(--panel));
+  }
+
+  .da-task-title {
+    margin: 0;
+    font-family: var(--font-pixel);
+    font-size: clamp(1.25rem, 2.3vw, 1.55rem);
+    line-height: 1.15;
+    text-wrap: balance;
+  }
+
+  .da-prompt {
+    font-size: 0.98rem;
+    line-height: 1.58;
+    overflow-wrap: anywhere;
+  }
+
+  .da-prompt code,
+  .da-help-text code,
+  .da-sol-exp code {
+    font-size: 0.88em;
+    padding: 0.08rem 0.34rem;
+    border: 1px solid color-mix(in srgb, var(--line) 45%, transparent);
+    background: var(--panel-2);
+  }
+
+  .da-samples {
+    margin: 0;
+    display: grid;
+    gap: 0.35rem;
+    padding: 0.55rem 0.7rem;
+    border: 1.5px dashed color-mix(in srgb, var(--line) 45%, transparent);
+    background: color-mix(in srgb, var(--panel-2) 70%, var(--bg));
+    min-width: 0;
+  }
+
+  .da-sample {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0.35rem 0.55rem;
+    font-size: 0.84rem;
+    min-width: 0;
+  }
+
+  .da-sample-lbl {
+    flex: none;
+  }
+
+  .da-sample-code {
+    font-size: 0.84rem;
+    overflow-wrap: anywhere;
+  }
+
+  .da-help-bar {
+    display: flex;
+    align-items: center;
+    gap: 0.55rem;
+    flex-wrap: wrap;
+  }
+
+  .da-help-btn {
+    min-height: 44px;
+    padding: 0.45rem 0.9rem;
+  }
+
+  .da-help-panel {
+    border: 2px solid var(--line);
+    background: var(--panel-2);
+    padding: 0.8rem 0.9rem;
+    display: grid;
+    gap: 0.45rem;
+    min-width: 0;
+  }
+
+  .da-help-panel.is-sol {
+    border-color: var(--accent-2);
+  }
+
+  .da-help-hdr {
+    font-size: 0.76rem;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+  }
+
+  .da-help-text,
+  .da-sol-exp {
+    margin: 0;
+    font-size: 0.92rem;
+    line-height: 1.5;
+    overflow-wrap: anywhere;
+  }
+
+  .da-sol-code {
+    margin: 0;
+    padding: 0.65rem 0.75rem;
+    border: 1.5px solid color-mix(in srgb, var(--line) 45%, transparent);
+    background: var(--bg);
+    font-size: 0.84rem;
+    line-height: 1.48;
+    overflow-x: auto;
+    max-width: 100%;
+  }
+
+  .da-ed-head {
+    gap: 0.45rem;
+  }
+
+  .da-ed-lbl {
+    font-size: 0.78rem;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+  }
+
+  .da-pkg-chip {
+    font-size: 0.76rem;
+  }
+
+  .da-editor-host {
+    min-width: 0;
+  }
+
+  .da-actions {
+    gap: 0.5rem;
+  }
+
+  .da-run-btn,
+  .da-reset-btn {
+    min-height: 44px;
+    padding: 0.45rem 0.95rem;
+  }
+
+  .da-pass-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    flex-wrap: wrap;
+    padding: 0.75rem 0.9rem;
+    border: 2px solid var(--ok);
+    background: color-mix(in srgb, var(--ok) 13%, var(--panel));
+  }
+
+  .da-pass-msg {
+    font-size: 0.88rem;
+    font-weight: 700;
+    color: var(--ok);
+  }
+
+  .da-next-cta {
+    min-height: 44px;
+    padding: 0.45rem 0.95rem;
+  }
+
+  .da-credit {
+    font-size: 0.78rem;
+    line-height: 1.45;
+    padding-top: 0.25rem;
+  }
+</style>

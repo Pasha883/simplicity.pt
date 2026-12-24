@@ -1,0 +1,905 @@
+---
+import Base from '../../layouts/Base.astro';
+import Window from '../../components/Window.astro';
+import PixelIcon from '../../components/PixelIcon.astro';
+import KaggleLinkDialog from '../../components/KaggleLinkDialog.astro';
+import {
+  buildGymTimelineSvg,
+  formatMetricScore,
+  formatTimeRemaining,
+  getCompetitionLeaderboard,
+  getCompetitions,
+  getVsoshGymData,
+  hasCompetitionBreakdown,
+} from '../../lib/competitions';
+import { getKaggleVerifyCode } from '../../lib/user-auth';
+
+Astro.response.headers.set('Cache-Control', 'no-store');
+
+const user = Astro.locals.user;
+const verifyCode = user ? getKaggleVerifyCode(user.id) : '';
+const competitions = getCompetitions();
+const activeComps = competitions.filter((c) => c.effectiveStatus !== 'finished');
+const finishedComps = competitions.filter((c) => c.effectiveStatus === 'finished');
+
+const compCards = new Map(
+  competitions.map((c) => [c.slug, getCompetitionLeaderboard(c, user?.id)]),
+);
+
+const gym = getVsoshGymData();
+const gymProgress = gym.currentRound
+  ? formatTimeRemaining(gym.currentRound.startsAt, gym.currentRound.endsAt)
+  : null;
+const gymTimelineSvg = buildGymTimelineSvg(gym.pastEvents);
+const gymPastSorted = [...gym.pastEvents].reverse();
+
+const fmtDateShort = (iso: string) => {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso.slice(0, 10);
+  return d.toLocaleDateString('ru-RU', { day: 'numeric', month: 'short', timeZone: 'Europe/Moscow' });
+};
+---
+
+<Base
+  title="Соревнования и AI Gym"
+  description="Соревнования по ML на Kaggle и StackMoreLayers с общей таблицей и тренировки ВсОШ AI Gym."
+  section="competitions"
+>
+  <div class="wrap page-shell comp-wrap">
+    <Window title="competitions.exe" class="comp-hero">
+      <div class="comp-hero-top">
+        <a href="#ai-gym" class="comp-anchor-link mono">
+          ↓ ВсОШ AI Gym
+        </a>
+
+        <div class="comp-auth-pills mono">
+          {user ? (
+            <>
+              <span class:list={['plat-status-txt', { 'is-linked': Boolean(user.sml) }]}>
+                <PixelIcon name="sml" size={14} />
+                <span>{user.sml?.username ? `SML: @${user.sml.username}` : 'SML: не привязан'}</span>
+              </span>
+              <span class="muted" aria-hidden="true">·</span>
+              <span
+                class:list={['plat-status-txt', { 'is-linked': Boolean(user.kaggle) }]}
+                data-kaggle-status-chip
+              >
+                <PixelIcon name="kaggle" size={13} />
+                <span>{user.kaggle?.username ? `Kaggle: @${user.kaggle.username}` : 'Kaggle: не привязан'}</span>
+              </span>
+              {!user.kaggle && (
+                <button
+                  type="button"
+                  class="btn btn-xs"
+                  id="hub-link-kaggle-btn"
+                  data-kaggle-bind-trigger
+                >
+                  Привязать Kaggle
+                </button>
+              )}
+            </>
+          ) : (
+            <a href="/cabinet" class="btn btn-xs">
+              Войти и связать Kaggle / SML →
+            </a>
+          )}
+        </div>
+      </div>
+
+      <h1 class="comp-h1">Соревнования<span class="dot">.</span></h1>
+      <p class="comp-lead">
+        Одинаковые датасеты и метрики на <strong>Kaggle</strong> и <strong>StackMoreLayers</strong>. Решайте там, где удобнее, а лучший скор попадёт в общую таблицу.
+      </p>
+      <a class="btn btn-sm" href="/iaio-quals">Рейтинг IAIO · демо →</a>
+    </Window>
+
+    <section class="section" aria-label="Текущие соревнования">
+      <div class="section-head">
+        <h2>Текущие соревнования</h2>
+        <span class="rule"></span>
+      </div>
+
+      {activeComps.length > 0 ? (
+        <div class="comp-grid">
+          {activeComps.map((c) => {
+            const lb = compCards.get(c.slug)!;
+            return (
+              <article class="surface is-interactive comp-card">
+                <p class="comp-meta-line mono">
+                  <span class="meta-live">
+                    {c.effectiveStatus === 'upcoming' ? 'Скоро старт' : 'Идёт сейчас'}
+                  </span>
+                  <span class="muted"> · {c.taskType} · {c.metric.name} {c.metric.direction === 'max' ? '↑' : '↓'}</span>
+                </p>
+
+                <h3 class="comp-card-title">
+                  <a href={`/competitions/${c.slug}`}>{c.title}</a>
+                </h3>
+                <p class="muted comp-card-desc">{c.tagline}</p>
+
+                <div class="inset comp-prog-box">
+                  <div class="comp-prog-head mono">
+                    <span>Ход этапа</span>
+                    <span data-live-timer data-start={c.startsAt} data-end={c.endsAt}>
+                      {c.remainingText}
+                    </span>
+                  </div>
+                  <div class="progress-track" aria-hidden="true">
+                    <div
+                      class="progress-fill"
+                      data-live-bar
+                      data-start={c.startsAt}
+                      data-end={c.endsAt}
+                      style={`width:${c.progressPct}%`}
+                    ></div>
+                  </div>
+                  <div class="comp-prog-foot mono muted">
+                    <span>{fmtDateShort(c.startsAt)}</span>
+                    <span data-live-pct data-start={c.startsAt} data-end={c.endsAt}>
+                      {c.progressPct}%
+                    </span>
+                    <span>{fmtDateShort(c.endsAt)}</span>
+                  </div>
+                </div>
+
+                <div class="comp-mini-kpis">
+                  <div class="inset mini-kpi">
+                    <span class="mini-kpi-v mono">
+                      {formatMetricScore(lb.analytics.topScore, c.metric.decimals)}
+                    </span>
+                    <span class="mini-kpi-l muted">Топ-1 ({c.metric.name})</span>
+                  </div>
+                  <div class="inset mini-kpi">
+                    <span class="mini-kpi-v mono">
+                      {formatMetricScore(c.baseline.score, c.metric.decimals)}
+                    </span>
+                    <span class="mini-kpi-l muted">Бейзлайн</span>
+                  </div>
+                  <div class="inset mini-kpi">
+                    <span class="mini-kpi-v mono">{lb.analytics.totalUnique}</span>
+                    <span class="mini-kpi-l muted">Участников</span>
+                  </div>
+                </div>
+
+                <div class="comp-card-foot">
+                  <div class="comp-plats mono muted">
+                    <span class="plat-badge">
+                      <PixelIcon name="sml" size={14} /> SML
+                    </span>
+                    <span class="plat-badge">
+                      <PixelIcon name="kaggle" size={12} /> Kaggle
+                    </span>
+                  </div>
+                  <a href={`/competitions/${c.slug}`} class="btn primary btn-sm">
+                    Открыть →
+                  </a>
+                </div>
+              </article>
+            );
+          })}
+        </div>
+      ) : (
+        <div class="surface">
+          <p class="muted" style="margin:0">
+            {finishedComps.length > 0
+              ? 'Активных соревнований сейчас нет. Можно посмотреть архив ниже или порешать ВсОШ AI Gym.'
+              : 'Активных соревнований пока нет — скоро появятся, а пока можно порешать ВсОШ AI Gym ниже.'}
+          </p>
+        </div>
+      )}
+    </section>
+
+    <section class="section" id="ai-gym" aria-label="ВсОШ AI Gym">
+      <div class="section-head">
+        <h2>{gym.title}</h2>
+        <span class="rule"></span>
+      </div>
+
+      <article class="surface gym-win">
+        <div class="gym-head">
+          <div class="gym-head-meta">
+            <p class="gym-lead">{gym.subtitle}</p>
+            <p class="gym-why muted">{gym.philosophy}</p>
+          </div>
+          <div class="gym-links">
+            {gym.collectionUrl && (
+              <a
+                href={gym.collectionUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                class="btn btn-sm"
+              >
+                Подборка на SML ↗
+              </a>
+            )}
+            {gym.partnerUrl && (
+              <a
+                href={gym.partnerUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                class="btn btn-sm"
+              >
+                Канал ↗
+              </a>
+            )}
+          </div>
+        </div>
+
+        {gym.currentRound && gymProgress && (
+          <article class="inset gym-current">
+            <div class="gym-current-top mono">
+              <span>
+                <span class="meta-live">
+                  {gymProgress.state === 'finished' ? 'Завершён' : 'Активный раунд'}
+                </span>
+                <span class="muted">
+                  {' '}· {gym.currentRound.author}
+                  {gym.currentRound.metric ? ` · ${gym.currentRound.metric}` : ''}
+                  {' '}· {gym.currentRound.participants} уч.
+                </span>
+              </span>
+              <span class="gym-timer-txt" data-live-timer data-start={gym.currentRound.startsAt} data-end={gym.currentRound.endsAt}>
+                {gymProgress.text}
+              </span>
+            </div>
+
+            <h3 class="gym-current-title">{gym.currentRound.title}</h3>
+            <p class="muted gym-current-desc">{gym.currentRound.summary}</p>
+
+            <div class="comp-prog-box gym-prog">
+              <div class="progress-track" aria-hidden="true">
+                <div
+                  class="progress-fill is-gym"
+                  data-live-bar
+                  data-start={gym.currentRound.startsAt}
+                  data-end={gym.currentRound.endsAt}
+                  style={`width:${gymProgress.pct}%`}
+                ></div>
+              </div>
+              <div class="comp-prog-foot mono muted">
+                <span>Старт: {fmtDateShort(gym.currentRound.startsAt)}</span>
+                <span data-live-pct data-start={gym.currentRound.startsAt} data-end={gym.currentRound.endsAt}>
+                  прошло {gymProgress.pct}%
+                </span>
+                <span>Дедлайн: {fmtDateShort(gym.currentRound.endsAt)}</span>
+              </div>
+            </div>
+
+            <div class="gym-current-foot">
+              <a
+                href={gym.currentRound.actionUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                class="btn btn-sm"
+              >
+                {gym.currentRound.actionLabel} ↗
+              </a>
+            </div>
+          </article>
+        )}
+
+        <div class="gym-chart-section">
+          <div class="gym-subhead">
+            <h3 class="gym-sub-title">График прошедших тренировок</h3>
+            <span class="mono muted gym-sub-note">
+              {gym.pastEvents.length} раундов на StackMoreLayers
+            </span>
+          </div>
+          <div class="inset gym-svg-wrap" set:html={gymTimelineSvg} />
+        </div>
+
+        <details class="gym-past-details">
+          <summary class="gym-past-summary">
+            <span class="gym-sub-title">Прошедшие этапы и разборы</span>
+            <span class="gym-past-toggle mono muted">
+              <span class="gym-toggle-count">{gymPastSorted.length} этапов</span>
+              <span class="gym-toggle-open" aria-hidden="true">Развернуть ▾</span>
+              <span class="gym-toggle-close" aria-hidden="true">Свернуть ▴</span>
+            </span>
+          </summary>
+
+          <div class="gym-past-grid">
+            {gymPastSorted.map((ev) => {
+              const hasBreakdown = hasCompetitionBreakdown(ev.id);
+              return (
+                <article class="inset gym-past-card">
+                  <p class="gym-past-meta mono muted">
+                    <span>{ev.shortLabel} · {ev.dateLabel}</span>
+                    <span>{ev.participants} уч.{ev.metric ? ` · ${ev.metric}` : ''}</span>
+                  </p>
+                  <h4 class="gym-past-title">{ev.title}</h4>
+                  <p class="muted gym-past-author mono">{ev.author}</p>
+                  <p class="muted gym-past-desc">{ev.summary}</p>
+                  <div class="gym-past-foot">
+                    {hasBreakdown && (
+                      <a
+                        href={`/competitions/breakdowns/${ev.id}`}
+                        class="btn btn-xs"
+                      >
+                        Читать разбор
+                      </a>
+                    )}
+                    <a
+                      href={ev.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      class="gym-breakdown-link mono"
+                    >
+                      Задача на SML ↗
+                    </a>
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        </details>
+      </article>
+    </section>
+
+    {finishedComps.length > 0 && (
+      <section class="section" id="archive" aria-label="Прошедшие соревнования">
+        <div class="section-head">
+          <h2>Прошедшие соревнования</h2>
+          <span class="rule"></span>
+        </div>
+
+        <div class="comp-grid">
+          {finishedComps.map((c) => {
+            const lb = compCards.get(c.slug)!;
+            const hasBreakdown = hasCompetitionBreakdown(c.slug);
+            return (
+              <article class="surface is-interactive comp-card is-finished">
+                <p class="comp-meta-line mono muted">
+                  Завершено · {c.taskType} · {c.metric.name} {c.metric.direction === 'max' ? '↑' : '↓'}
+                </p>
+
+                <h3 class="comp-card-title">
+                  <a href={`/competitions/${c.slug}`}>{c.title}</a>
+                </h3>
+                <p class="muted comp-card-desc">{c.tagline}</p>
+
+                <div class="comp-mini-kpis">
+                  <div class="inset mini-kpi">
+                    <span class="mini-kpi-v mono">
+                      {formatMetricScore(lb.analytics.topScore, c.metric.decimals)}
+                    </span>
+                    <span class="mini-kpi-l muted">Победитель ({c.metric.name})</span>
+                  </div>
+                  <div class="inset mini-kpi">
+                    <span class="mini-kpi-v mono">
+                      {formatMetricScore(c.baseline.score, c.metric.decimals)}
+                    </span>
+                    <span class="mini-kpi-l muted">Бейзлайн</span>
+                  </div>
+                  <div class="inset mini-kpi">
+                    <span class="mini-kpi-v mono">{lb.analytics.totalUnique}</span>
+                    <span class="mini-kpi-l muted">Участников</span>
+                  </div>
+                </div>
+
+                <div class="comp-card-foot">
+                  <span class="mono muted comp-archive-date">
+                    {fmtDateShort(c.startsAt)} — {fmtDateShort(c.endsAt)}
+                  </span>
+                  <div class="comp-archive-actions">
+                    {hasBreakdown && (
+                      <a
+                        href={`/competitions/breakdowns/${c.slug}`}
+                        class="btn btn-sm"
+                      >
+                        Читать разбор
+                      </a>
+                    )}
+                    <a href={`/competitions/${c.slug}`} class="btn btn-sm">
+                      Итоги →
+                    </a>
+                  </div>
+                </div>
+              </article>
+            );
+          })}
+        </div>
+      </section>
+    )}
+  </div>
+
+  <KaggleLinkDialog user={user} verifyCode={verifyCode} />
+</Base>
+
+<script>
+  (() => {
+    const updateCountdowns = () => {
+      const now = Date.now();
+      document.querySelectorAll<HTMLElement>('[data-live-timer]').forEach((el) => {
+        const s = Date.parse(el.dataset.start || '');
+        const e = Date.parse(el.dataset.end || '');
+        if (!Number.isFinite(s) || !Number.isFinite(e) || e <= s) return;
+        if (now < s) {
+          const h = Math.max(1, Math.ceil((s - now) / 3600_000));
+          const d = Math.floor(h / 24);
+          el.textContent = d > 0 ? `старт через ${d} дн. ${h % 24} ч.` : `старт через ${h} ч.`;
+        } else if (now >= e) {
+          el.textContent = 'завершено';
+        } else {
+          const h = Math.max(1, Math.floor((e - now) / 3600_000));
+          const d = Math.floor(h / 24);
+          el.textContent = d > 0 ? `осталось ${d} дн. ${h % 24} ч.` : `осталось ${h} ч.`;
+        }
+      });
+
+      document.querySelectorAll<HTMLElement>('[data-live-bar]').forEach((bar) => {
+        const s = Date.parse(bar.dataset.start || '');
+        const e = Date.parse(bar.dataset.end || '');
+        if (!Number.isFinite(s) || !Number.isFinite(e) || e <= s) return;
+        const pct = now <= s ? 0 : now >= e ? 100 : Math.max(1, Math.min(99, Math.round(((now - s) / (e - s)) * 100)));
+        bar.style.width = `${pct}%`;
+      });
+
+      document.querySelectorAll<HTMLElement>('[data-live-pct]').forEach((lbl) => {
+        const s = Date.parse(lbl.dataset.start || '');
+        const e = Date.parse(lbl.dataset.end || '');
+        if (!Number.isFinite(s) || !Number.isFinite(e) || e <= s) return;
+        const pct = now <= s ? 0 : now >= e ? 100 : Math.max(1, Math.min(99, Math.round(((now - s) / (e - s)) * 100)));
+        lbl.textContent = lbl.closest('.gym-prog') ? `прошло ${pct}%` : `${pct}%`;
+      });
+    };
+
+    updateCountdowns();
+    setInterval(updateCountdowns, 60_000);
+
+    document.getElementById('hub-link-kaggle-btn')?.addEventListener('click', () => {
+      const opener = (window as unknown as {
+        __spOpenKaggleLink?: (url?: string, mode?: 'launch' | 'linkOnly') => void;
+      }).__spOpenKaggleLink;
+      opener?.('', 'linkOnly');
+    });
+  })();
+</script>
+
+<style>
+  .comp-wrap {
+    min-width: 0;
+  }
+
+  .comp-hero-top {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 0.65rem 1rem;
+    margin-bottom: 0.85rem;
+  }
+
+  .comp-anchor-link {
+    font-size: 0.82rem;
+    color: var(--accent-ink);
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+
+  .comp-auth-pills {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+    font-size: 0.8rem;
+  }
+
+  .plat-status-txt {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    color: var(--muted);
+  }
+
+  .plat-status-txt.is-linked {
+    color: var(--ok);
+    font-weight: 600;
+  }
+
+  .comp-h1 {
+    font-family: var(--font-pixel);
+    font-weight: 700;
+    font-size: clamp(2.2rem, 5vw, 3.4rem);
+    margin: 0 0 0.55rem;
+    line-height: 0.98;
+  }
+
+  .dot {
+    color: var(--accent-ink);
+  }
+
+  .comp-lead {
+    margin: 0;
+    max-width: 72ch;
+    font-size: 1rem;
+    line-height: 1.55;
+  }
+
+  .comp-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
+    gap: 1.25rem;
+    min-width: 0;
+  }
+
+  .comp-card {
+    display: flex;
+    flex-direction: column;
+    gap: 0.85rem;
+  }
+
+  .comp-meta-line {
+    margin: 0;
+    font-size: 0.78rem;
+    line-height: 1.4;
+  }
+
+  .meta-live {
+    color: var(--ok);
+    font-weight: 700;
+  }
+
+  .comp-card-title {
+    margin: 0;
+    font-family: var(--font-pixel);
+    font-size: 1.55rem;
+    font-weight: 700;
+    line-height: 1.15;
+  }
+
+  .comp-card-title a {
+    text-decoration: none;
+  }
+
+  .comp-card-title a:hover {
+    color: var(--accent-ink);
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+
+  .comp-card-desc {
+    margin: 0;
+    font-size: 0.94rem;
+    line-height: 1.48;
+  }
+
+  .comp-prog-box {
+    display: grid;
+    gap: 0.38rem;
+  }
+
+  .comp-prog-head,
+  .comp-prog-foot {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 0.5rem;
+    font-size: 0.76rem;
+  }
+
+  .progress-track {
+    height: 10px;
+    border: 1.5px solid color-mix(in srgb, var(--line) 48%, transparent);
+    background: var(--panel);
+    overflow: hidden;
+  }
+
+  .progress-fill {
+    height: 100%;
+    background: var(--accent-bg);
+    transition: width 0.25s ease;
+  }
+
+  .progress-fill.is-gym {
+    background: var(--accent-2-bg);
+  }
+
+  .comp-mini-kpis {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0.55rem;
+  }
+
+  .mini-kpi {
+    padding: 0.5rem 0.6rem;
+    display: grid;
+    gap: 0.1rem;
+    min-width: 0;
+  }
+
+  .mini-kpi-v {
+    font-size: 1.05rem;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    overflow-wrap: anywhere;
+  }
+
+  .mini-kpi-l {
+    font-size: 0.74rem;
+    line-height: 1.2;
+  }
+
+  .comp-card-foot {
+    margin-top: auto;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 0.65rem;
+    padding-top: 0.45rem;
+    border-top: var(--border-subtle);
+  }
+
+  .comp-archive-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.45rem;
+  }
+
+  .comp-plats {
+    display: flex;
+    align-items: center;
+    gap: 0.65rem;
+    font-size: 0.78rem;
+  }
+
+  .plat-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+  }
+
+  /* ---------- ВсОШ AI Gym (без лидерборда) ---------- */
+  .gym-win {
+    display: grid;
+    gap: 1.25rem;
+    min-width: 0;
+  }
+
+  .gym-head {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 0.85rem 1.25rem;
+  }
+
+  .gym-head-meta {
+    display: grid;
+    gap: 0.35rem;
+    flex: 1 1 320px;
+    min-width: 0;
+  }
+
+  .gym-links {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.45rem;
+  }
+
+  .gym-lead {
+    margin: 0;
+    font-size: 1.02rem;
+    font-weight: 600;
+  }
+
+  .gym-why {
+    margin: 0;
+    font-size: 0.92rem;
+    max-width: 68ch;
+  }
+
+  .gym-current {
+    border-left: 4px solid var(--accent-2);
+    padding: 0.95rem 1.05rem;
+    display: grid;
+    gap: 0.65rem;
+    min-width: 0;
+  }
+
+  .gym-current-top {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 0.4rem 0.75rem;
+    font-size: 0.78rem;
+  }
+
+  .gym-timer-txt {
+    font-size: 0.8rem;
+    font-weight: 700;
+    color: var(--accent-ink);
+  }
+
+  .gym-current-title {
+    margin: 0;
+    font-family: var(--font-pixel);
+    font-size: 1.45rem;
+    font-weight: 700;
+    line-height: 1.15;
+  }
+
+  .gym-current-desc {
+    margin: 0;
+    font-size: 0.93rem;
+  }
+
+  .gym-prog {
+    padding: 0;
+    border: 0;
+    background: transparent;
+  }
+
+  .gym-current-foot {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+  }
+
+  .gym-chart-section {
+    display: grid;
+    gap: 0.65rem;
+    min-width: 0;
+  }
+
+  .gym-subhead {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 0.4rem 1rem;
+  }
+
+  .gym-sub-title {
+    margin: 0;
+    font-family: var(--font-pixel);
+    font-size: 1.35rem;
+    font-weight: 700;
+  }
+
+  .gym-sub-note {
+    font-size: 0.78rem;
+  }
+
+  .gym-svg-wrap {
+    padding: 0.65rem;
+    overflow-x: auto;
+    min-width: 0;
+  }
+
+  .gym-svg-wrap :global(svg) {
+    display: block;
+    min-width: 460px;
+    width: 100%;
+    height: auto;
+  }
+
+  .gym-past-details {
+    border-top: var(--border-subtle);
+    padding-top: 0.85rem;
+    min-width: 0;
+  }
+
+  .gym-past-summary {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 0.5rem 1rem;
+    min-height: 44px;
+    padding: 0.45rem 0.65rem;
+    border: var(--border-default);
+    background: var(--panel-2);
+    list-style: none;
+    cursor: pointer;
+    user-select: none;
+  }
+
+  .gym-past-summary::-webkit-details-marker {
+    display: none;
+  }
+
+  .gym-past-summary:hover {
+    border-color: var(--accent-ink);
+  }
+
+  .gym-past-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.55rem;
+    font-size: 0.8rem;
+  }
+
+  .gym-toggle-open,
+  .gym-toggle-close {
+    color: var(--accent-ink);
+    font-weight: 700;
+  }
+
+  .gym-past-details:not([open]) .gym-toggle-close {
+    display: none;
+  }
+
+  .gym-past-details[open] .gym-toggle-open {
+    display: none;
+  }
+
+  .gym-past-grid {
+    margin-top: 0.95rem;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 270px), 1fr));
+    gap: 0.85rem;
+    min-width: 0;
+  }
+
+  .gym-past-card {
+    padding: 0.85rem 0.95rem;
+    display: grid;
+    grid-template-rows: auto auto auto 1fr auto;
+    gap: 0.35rem;
+    min-width: 0;
+  }
+
+  .gym-past-meta {
+    margin: 0;
+    display: flex;
+    justify-content: space-between;
+    gap: 0.4rem;
+    font-size: 0.75rem;
+  }
+
+  .gym-past-title {
+    margin: 0;
+    font-size: 1rem;
+    font-weight: 700;
+    line-height: 1.3;
+  }
+
+  .gym-past-author {
+    margin: 0;
+    font-size: 0.78rem;
+  }
+
+  .gym-past-desc {
+    margin: 0.1rem 0 0;
+    font-size: 0.87rem;
+    line-height: 1.44;
+  }
+
+  .gym-past-foot {
+    margin-top: 0.45rem;
+    padding-top: 0.5rem;
+    border-top: var(--border-subtle);
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 0.45rem 0.75rem;
+    font-size: 0.78rem;
+  }
+
+  .gym-breakdown-link {
+    color: var(--accent-ink);
+    font-weight: 700;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+
+  .comp-archive-date {
+    font-size: 0.78rem;
+  }
+
+  @media (max-width: 560px) {
+    .comp-mini-kpis {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    .mini-kpi {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+    }
+  }
+</style>

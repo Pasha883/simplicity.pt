@@ -1,0 +1,200 @@
+---
+// Бар согласия на cookies внизу экрана.
+// Выбор хранится в cookie consent (её выставляет /api/consent). Пока выбора нет — бар виден.
+// На странице /privacy кнопка «Изменить выбор» снова открывает бар (window.__cookieBar()).
+---
+
+<div class="cookiebar" id="cookiebar" role="region" aria-label="Cookies" hidden>
+  <div class="cb-win">
+    <div class="cb-bar pixel">cookies.txt</div>
+    <div class="cb-body">
+      <p class="cb-long">
+        Сайт использует cookies: необходимые — чтобы запомнить ваш выбор, и аналитические — чтобы понимать, сколько
+        читателей возвращается.{' '}
+        <a href="/privacy">Подробнее</a>
+      </p>
+      <p class="cb-short">
+        Cookies: необходимые и аналитические (сколько читателей возвращается).{' '}<a href="/privacy">Подробнее</a>
+      </p>
+      <div class="cb-btns">
+        <button class="btn primary" type="button" data-choice="all">Принять все</button>
+        <button class="btn" type="button" data-choice="necessary">Только необходимые</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script is:inline>
+  (() => {
+    const bar = document.getElementById('cookiebar');
+    const root = document.documentElement;
+    // высота бара → переменная, чтобы плашки внизу экрана поднимались над ним
+    const ro = new ResizeObserver(() => root.style.setProperty('--cookiebar-h', bar.hidden ? '0px' : bar.offsetHeight + 'px'));
+    ro.observe(bar);
+    const show = (on) => {
+      bar.hidden = !on;
+      root.style.setProperty('--cookiebar-h', on ? bar.offsetHeight + 'px' : '0px');
+    };
+    const readChoice = () => {
+      const m = document.cookie.match(/(?:^|;\s*)consent=(all|necessary)/);
+      if (m) return m[1];
+      try {
+        const ls = localStorage.getItem('consent');
+        if (ls === 'all' || ls === 'necessary') return ls;
+      } catch {}
+      return null;
+    };
+    const writeClientChoice = (choice) => {
+      const sec = location.protocol === 'https:' ? '; secure' : '';
+      document.cookie = `consent=${choice}; path=/; max-age=31536000; samesite=lax${sec}`;
+      try {
+        localStorage.setItem('consent', choice);
+      } catch {}
+    };
+    window.__cookieBar = () => show(true);
+    const saved = readChoice();
+    if (saved) {
+      if (!/(?:^|;\s*)consent=(all|necessary)/.test(document.cookie)) writeClientChoice(saved);
+    } else {
+      show(true);
+    }
+    bar.addEventListener('click', async (e) => {
+      const choice = e.target.closest('[data-choice]')?.dataset.choice;
+      if (choice !== 'all' && choice !== 'necessary') return;
+      writeClientChoice(choice);
+      show(false);
+      document.dispatchEvent(new CustomEvent('consentchange', { detail: choice }));
+      try {
+        await fetch('/api/consent', {
+          method: 'POST',
+          credentials: 'same-origin',
+          keepalive: true,
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ choice }),
+        });
+      } catch {}
+    });
+  })();
+</script>
+
+<style>
+  .cookiebar {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: var(--mob-nav-live-h);
+    transition: bottom var(--dur-base) var(--ease-standard);
+    z-index: 36;
+    padding: 0 1rem 1rem;
+    pointer-events: none;
+  }
+  .cookiebar[hidden] {
+    display: none;
+  }
+  :global(html.drawer-open) .cookiebar,
+  :global(html.mob-kb-open) .cookiebar {
+    visibility: hidden;
+  }
+  .cb-win {
+    max-width: 920px;
+    margin: 0 auto;
+    background: var(--panel);
+    border: 2px solid var(--line);
+    box-shadow: var(--shadow);
+    pointer-events: auto;
+    opacity: 1;
+    transform: translateY(0);
+    transition:
+      opacity var(--dur-base) var(--ease-enter),
+      transform var(--dur-base) var(--ease-enter);
+  }
+  @starting-style {
+    .cookiebar:not([hidden]) .cb-win {
+      opacity: 0;
+      transform: translateY(14px);
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    @starting-style {
+      .cookiebar:not([hidden]) .cb-win {
+        transform: none;
+      }
+    }
+  }
+  .cb-bar {
+    padding: 0.15rem 0.6rem;
+    font-weight: 700;
+    color: var(--on-accent-2);
+    background: var(--accent-2-bg);
+    border-bottom: 2px solid var(--line);
+  }
+  .cb-body {
+    display: flex;
+    align-items: center;
+    gap: 1rem 1.5rem;
+    padding: 0.8rem 1rem;
+  }
+  .cb-body p {
+    margin: 0;
+    font-size: 0.92rem;
+    line-height: 1.45;
+  }
+  .cb-body a {
+    color: var(--accent-2);
+  }
+  .cb-short {
+    display: none;
+  }
+  .cb-btns {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    flex: none;
+  }
+  .cb-btns .primary {
+    color: var(--on-accent);
+  }
+  .cb-btns .btn {
+    justify-content: center;
+  }
+  @media (max-width: 720px), (max-height: 480px) {
+    .cookiebar {
+      padding: 0 var(--gutter) max(0.65rem, env(safe-area-inset-bottom, 0px) - var(--mob-nav-live-h));
+    }
+    .cb-win {
+      max-height: 45dvh;
+      overflow-y: auto;
+      overscroll-behavior: contain;
+    }
+    .cb-body {
+      flex-wrap: wrap;
+      padding: 0.65rem;
+      gap: 0.55rem 1rem;
+    }
+    .cb-body p {
+      font-size: 0.86rem;
+    }
+    .cb-body .cb-long {
+      display: none;
+    }
+    .cb-body .cb-short {
+      display: block;
+      flex: 1 1 16rem;
+    }
+    .cb-bar {
+      display: none;
+    }
+    .cb-btns {
+      flex: 1 1 16rem;
+      flex-direction: row;
+    }
+    .cb-btns .btn {
+      flex: 1 1 auto;
+      min-height: 44px;
+      padding: 0.3rem 0.45rem;
+      font-size: 1.08rem;
+      text-align: center;
+      white-space: normal;
+    }
+  }
+</style>

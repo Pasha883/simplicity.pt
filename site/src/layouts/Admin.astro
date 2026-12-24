@@ -1,0 +1,187 @@
+---
+import Fonts from '../components/Fonts.astro';
+import '../styles/global.css';
+import '../styles/admin.css';
+import '../styles/cosmetics.css';
+import PixelIcon from '../components/PixelIcon.astro';
+import { listReports } from '../lib/reports';
+import {
+  CLIENT_THEME_MAP,
+  getThemeMeta,
+  isValidThemeId,
+  isValidThemePreference,
+  type ThemePreference,
+} from '../lib/themes';
+
+interface Props {
+  title: string;
+  active?: 'lessons' | 'users' | 'import' | 'stats' | 'settings';
+  wide?: boolean;
+  bare?: boolean;
+}
+
+const { title, active, wide = false, bare = false } = Astro.props;
+const openReportsCount = bare ? 0 : listReports().filter((r) => r.status === 'open').length;
+
+const userThemePref: ThemePreference | null = isValidThemePreference(Astro.locals.user?.theme)
+  ? Astro.locals.user!.theme!
+  : null;
+const ssrTheme = userThemePref && isValidThemeId(userThemePref) ? userThemePref : undefined;
+const ssrMeta = ssrTheme ? getThemeMeta(ssrTheme) : null;
+const ssrScheme = ssrMeta?.scheme;
+const ssrThemeColor = ssrMeta?.themeColor ?? '#f3f0e8';
+const ssrColorSchemeMeta = ssrScheme ?? 'light dark';
+---
+
+<!doctype html>
+<html lang="ru" data-theme={ssrTheme} data-scheme={ssrScheme} data-theme-pref={userThemePref ?? undefined}>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content={ssrColorSchemeMeta} />
+    <meta name="theme-color" content={ssrThemeColor} />
+    <Fonts />
+    <meta name="robots" content="noindex, nofollow" />
+    <title>{title} · админка · simplicity.pt</title>
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <slot name="head" />
+    <script is:inline define:vars={{ userThemePref, themeMap: CLIENT_THEME_MAP }}>
+      (() => {
+        const isPref = (v) => v === 'system' || Boolean(v && themeMap[v]);
+        let stored = null;
+        try {
+          const raw = localStorage.getItem('theme');
+          if (isPref(raw)) stored = raw;
+        } catch {}
+        const pref = isPref(userThemePref) ? userThemePref : (stored ?? 'system');
+        const resolved =
+          pref === 'system'
+            ? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')
+            : pref;
+        const meta = themeMap[resolved] || themeMap.light;
+        const root = document.documentElement;
+        root.dataset.theme = resolved;
+        root.dataset.scheme = meta.scheme;
+        root.dataset.themePref = pref;
+        const csMeta = document.querySelector('meta[name="color-scheme"]');
+        if (csMeta) csMeta.setAttribute('content', pref === 'system' ? 'light dark' : meta.scheme);
+        const tcMeta = document.querySelector('meta[name="theme-color"]');
+        if (tcMeta) tcMeta.setAttribute('content', meta.themeColor);
+      })();
+    </script>
+  </head>
+  <body class:list={['admin', { 'has-adm-mob-nav': !bare }]}>
+    {
+      !bare && (
+        <header class="adm-top">
+          <div class="adm-top-in">
+            <a class="logo" href="/admin" aria-label="В админку">
+              <span class="star" aria-hidden="true">★</span>
+              <span>админка</span>
+            </a>
+
+            <nav class="adm-nav" aria-label="Разделы админки">
+              <a href="/admin" aria-current={active === 'lessons' ? 'page' : undefined}>
+                Уроки
+              </a>
+              <a href="/admin/users" aria-current={active === 'users' ? 'page' : undefined}>
+                Пользователи
+              </a>
+              <a href="/admin/import" aria-current={active === 'import' ? 'page' : undefined}>
+                Импорт
+              </a>
+              <a href="/admin/stats" aria-current={active === 'stats' ? 'page' : undefined}>
+                <span>Статистика</span>
+                {openReportsCount > 0 && <span class="adm-nav-badge mono">{openReportsCount}</span>}
+              </a>
+              <a href="/admin/settings" aria-current={active === 'settings' ? 'page' : undefined}>
+                Настройки
+              </a>
+            </nav>
+
+            <div class="adm-top-utils">
+              <a href="/" target="_blank" rel="noopener" class="adm-util-btn">
+                <span>На сайт</span>
+                <PixelIcon name="ext" size={12} />
+              </a>
+              <form method="post" action="/admin/api/logout" class="inline">
+                <button class="adm-util-btn" type="submit">Выйти</button>
+              </form>
+            </div>
+          </div>
+        </header>
+      )
+    }
+
+    <main class:list={['adm-main', { wide }]}>
+      <slot />
+    </main>
+
+    {
+      !bare && (
+        <nav class="adm-mob-nav" aria-label="Мобильное меню админки">
+          <a href="/admin" class="adm-mob-item" aria-current={active === 'lessons' ? 'page' : undefined}>
+            <span class="adm-mob-ico" aria-hidden="true">
+              <PixelIcon name="book" size={20} />
+            </span>
+            <span class="adm-mob-lbl">Уроки</span>
+          </a>
+          <a href="/admin/users" class="adm-mob-item" aria-current={active === 'users' ? 'page' : undefined}>
+            <span class="adm-mob-ico" aria-hidden="true">
+              <PixelIcon name="user" size={20} />
+            </span>
+            <span class="adm-mob-lbl">Юзеры</span>
+          </a>
+          <a href="/admin/import" class="adm-mob-item" aria-current={active === 'import' ? 'page' : undefined}>
+            <span class="adm-mob-ico" aria-hidden="true">
+              <PixelIcon name="upload" size={20} />
+            </span>
+            <span class="adm-mob-lbl">Импорт</span>
+          </a>
+          <a href="/admin/stats" class="adm-mob-item" aria-current={active === 'stats' ? 'page' : undefined}>
+            <span class="adm-mob-ico" aria-hidden="true">
+              <PixelIcon name="chart" size={20} />
+              {openReportsCount > 0 && (
+                <span class="adm-mob-badge mono">{openReportsCount > 9 ? '9+' : openReportsCount}</span>
+              )}
+            </span>
+            <span class="adm-mob-lbl">Статистика</span>
+          </a>
+          <a href="/admin/settings" class="adm-mob-item" aria-current={active === 'settings' ? 'page' : undefined}>
+            <span class="adm-mob-ico" aria-hidden="true">
+              <PixelIcon name="filter" size={20} />
+            </span>
+            <span class="adm-mob-lbl">Настройки</span>
+          </a>
+        </nav>
+      )
+    }
+
+    <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+    <script is:inline>
+      window.toast = (msg, kind = 'ok') => {
+        const t = document.getElementById('toast');
+        if (!t) return;
+        t.textContent = msg;
+        t.dataset.kind = kind;
+        t.classList.add('show');
+        clearTimeout(window.__toastT);
+        window.__toastT = setTimeout(() => t.classList.remove('show'), kind === 'err' ? 6000 : 2600);
+      };
+
+      document.addEventListener('click', (e) => {
+        const btn = e.target instanceof Element ? e.target.closest('[data-fold-btn]') : null;
+        if (!(btn instanceof HTMLButtonElement)) return;
+        const card = btn.closest('.adm-card');
+        if (!card) return;
+        const body = card.querySelector('[data-fold-body]');
+        const lbl = btn.querySelector('[data-fold-lbl]');
+        const collapsed = card.classList.toggle('is-collapsed');
+        if (body instanceof HTMLElement) body.hidden = collapsed;
+        btn.setAttribute('aria-expanded', String(!collapsed));
+        if (lbl) lbl.textContent = collapsed ? 'Развернуть' : 'Свернуть';
+      });
+    </script>
+  </body>
+</html>

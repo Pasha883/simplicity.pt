@@ -1,0 +1,1185 @@
+---
+import crypto from 'node:crypto';
+import Base from '../../layouts/Base.astro';
+import PixelIcon from '../../components/PixelIcon.astro';
+import AvatarFrame from '../../components/AvatarFrame.astro';
+import ProfileTitleBadge from '../../components/ProfileTitleBadge.astro';
+import { getCourses } from '../../lib/content';
+import { BANNER_MAP } from '../../lib/profile-cosmetics';
+import { TASK_BANK, USER_LEVEL_RANKS } from '../../lib/task-bank';
+import {
+  USER_SESSION_COOKIE,
+  getSocialGraphForUser,
+  getUserBySession,
+  listAllSiteUsers,
+  readPublicUserByUsername,
+  resolveUserAvatarUrl,
+} from '../../lib/user-auth';
+import { computeUserFullStats } from '../../lib/user-stats';
+
+const rawParam = String(Astro.params.username ?? '').trim();
+const cleanParam = rawParam.replace(/^@+/, '').toLowerCase();
+
+if (!cleanParam || rawParam !== cleanParam) {
+  if (!cleanParam) {
+    Astro.response.status = 404;
+    return Astro.rewrite('/404');
+  }
+  return Astro.redirect(`/u/${encodeURIComponent(cleanParam)}`, 301);
+}
+
+Astro.response.headers.set('Cache-Control', 'no-store');
+
+const profile = readPublicUserByUsername(cleanParam);
+if (!profile) {
+  Astro.response.status = 404;
+  return Astro.rewrite('/404');
+}
+
+const viewer = getUserBySession(Astro.cookies.get(USER_SESSION_COOKIE)?.value);
+const courses = await getCourses({ drafts: false });
+const allUsers = listAllSiteUsers();
+
+const socialGraph = getSocialGraphForUser(profile.id, allUsers);
+const stats = computeUserFullStats(profile, courses, { mutualFriends: socialGraph.mutualIds.size });
+
+const isSelf = Boolean(viewer && viewer.id === profile.id);
+const isFollowing = Boolean(viewer && !isSelf && socialGraph.followerIds.has(viewer.id));
+const isFollower = Boolean(viewer && !isSelf && socialGraph.followingIds.has(viewer.id));
+const isMutual = isFollowing && isFollower;
+
+const emblemRank =
+  USER_LEVEL_RANKS[Math.min(USER_LEVEL_RANKS.length - 1, Math.max(0, stats.xpSummary.level - 1))];
+const emblemImg = emblemRank?.img ?? '/ranks/lvl-1.png';
+
+const avatarUrl = resolveUserAvatarUrl(profile);
+const initialChar = (Array.from((profile.displayName || profile.username || '?').trim())[0] || '?').toUpperCase();
+const joinedDate = new Date(profile.createdAt).toLocaleDateString('ru-RU', {
+  day: 'numeric',
+  month: 'long',
+  year: 'numeric',
+});
+
+const pinnedList = stats.activeCosmetics.pinnedAchievements
+  .map((id) => stats.achievements.find((a) => a.id === id && a.unlocked))
+  .filter((a): a is NonNullable<typeof a> => Boolean(a));
+
+const toMiniCards = (ids: Set<string>) =>
+  [...ids]
+    .map((id) => socialGraph.usersById.get(id))
+    .filter((u): u is NonNullable<typeof u> => Boolean(u))
+    .map((u) => {
+      const s = computeUserFullStats(u, courses);
+      return {
+        username: u.username,
+        displayName: u.displayName,
+        avatarUrl: resolveUserAvatarUrl(u) || '',
+        initial: (Array.from((u.displayName || u.username || '?').trim())[0] || '?').toUpperCase(),
+        frame: s.activeCosmetics.frame,
+        title: s.activeCosmetics.title,
+        level: s.xpSummary.level,
+        xp: s.xpSummary.xp,
+      };
+    })
+    .sort((a, b) => b.xp - a.xp);
+
+const followersCards = toMiniCards(socialGraph.followerIds);
+const followingCards = toMiniCards(socialGraph.followingIds);
+const friendsCards = toMiniCards(socialGraph.mutualIds);
+
+const activeBanner = BANNER_MAP[stats.activeCosmetics.banner]?.id ?? 'none';
+
+const ogVer = crypto
+  .createHash('sha1')
+  .update(
+    JSON.stringify({
+      displayName: profile.displayName,
+      bio: profile.bio ?? '',
+      xp: stats.xpSummary.xp,
+      solvedTasks: stats.solvedTasks,
+      solvedNumpy100: stats.solvedNumpy100,
+      solvedPandas100: stats.solvedPandas100,
+      streak: stats.streak.current,
+      frame: stats.activeCosmetics.frame,
+      title: stats.activeCosmetics.title,
+      banner: activeBanner,
+      avatarAt: profile.customAvatar?.updatedAt ?? 0,
+      tgPhoto: profile.telegram?.photoUrl ?? '',
+      kgl: profile.kaggle?.verified ? profile.kaggle.username : '',
+    }),
+  )
+  .digest('hex')
+  .slice(0, 8);
+
+const drillDescParts: string[] = [];
+if (stats.solvedNumpy100 > 0) drillDescParts.push(`NumPy 100: ${stats.solvedNumpy100}/100`);
+if (stats.solvedPandas100 > 0) drillDescParts.push(`Pandas 100: ${stats.solvedPandas100}/100`);
+const profileDescription = `Профиль ${profile.displayName} на simplicity.pt: ${stats.xpSummary.xp} XP, уровень ${stats.xpSummary.level}, решено ${stats.solvedTasks} из ${TASK_BANK.length} задач${drillDescParts.length ? ` (${drillDescParts.join(', ')})` : ''}.`;
+---
+
+<Base
+  title={`${profile.displayName} (@${profile.username})`}
+  description={profileDescription}
+  type="profile"
+  image={`/og/u/${encodeURIComponent(profile.username)}.png?v=${ogVer}`}
+>
+  <div class="wrap page-shell pub-main">
+    <nav class="pub-crumb mono" aria-label="Навигация">
+      <a href="/cabinet">← Кабинет</a>
+      <span aria-hidden="true">/</span>
+      <a href="/u">Друзья и подписчики</a>
+      <span aria-hidden="true">/</span>
+      <span>@{profile.username}</span>
+    </nav>
+
+    <section
+      class="surface pub-win pb-banner"
+      data-banner={activeBanner}
+      aria-label={`Профиль @${profile.username}`}
+    >
+      <div class="pub-hero">
+        <AvatarFrame
+          frame={stats.activeCosmetics.frame}
+          size="lg"
+          avatarUrl={avatarUrl}
+          initial={initialChar}
+        />
+
+        <div class="pub-hero-info">
+          <div class="pub-name-row">
+            <h1 class="pub-title">{profile.displayName}</h1>
+            <span class="chip mono pub-handle">@{profile.username}</span>
+            <ProfileTitleBadge titleId={stats.activeCosmetics.title} />
+          </div>
+
+          {profile.bio && <p class="pub-bio">{profile.bio}</p>}
+
+          <div class="pub-rank-row">
+            <img
+              src={emblemImg}
+              alt={`Ранг ${stats.xpSummary.rank}`}
+              width="32"
+              height="32"
+              class="pub-rank-img"
+            />
+            <span class="chip mono pub-rank-chip">
+              Ур. {stats.xpSummary.level} · {stats.xpSummary.rank} · {stats.xpSummary.xp} XP
+            </span>
+            {profile.kaggle?.verified && (
+              <a
+                href={profile.kaggle.profileUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                class="chip mono pub-kgl-chip"
+              >
+                <PixelIcon name="kaggle" size={13} />
+                <span>@{profile.kaggle.username}</span>
+              </a>
+            )}
+            <span class="mono muted pub-joined">На сайте с {joinedDate}</span>
+          </div>
+
+          <progress
+            class="pub-xp-bar"
+            value={stats.xpSummary.levelProgress}
+            max={Math.max(1, stats.xpSummary.nextLevelXp)}
+            aria-label={`Прогресс уровня: ${stats.xpSummary.levelProgress} из ${stats.xpSummary.nextLevelXp} XP`}
+          ></progress>
+        </div>
+      </div>
+
+      <div class="pub-social-row">
+        <div class="pub-soc-counts mono" role="group" aria-label="Подписки и друзья">
+          <button type="button" class="pub-soc-stat is-followers" data-open-social="followers">
+            <PixelIcon name="user" size={14} class="pub-soc-ico" />
+            <strong class="pub-soc-num" data-pub-followers-cnt>{followersCards.length}</strong>
+            <span class="pub-soc-lbl">подписчиков</span>
+          </button>
+          <button type="button" class="pub-soc-stat is-following" data-open-social="following">
+            <PixelIcon name="star" size={14} class="pub-soc-ico" />
+            <strong class="pub-soc-num">{followingCards.length}</strong>
+            <span class="pub-soc-lbl">подписок</span>
+          </button>
+          <button type="button" class="pub-soc-stat is-friends" data-open-social="friends">
+            <PixelIcon name="heart" size={14} class="pub-soc-ico" />
+            <strong class="pub-soc-num" data-pub-friends-cnt>{friendsCards.length}</strong>
+            <span class="pub-soc-lbl">друзей</span>
+          </button>
+        </div>
+
+        <div class="pub-soc-actions">
+          {!viewer ? (
+            <a href="/cabinet" class="btn btn-sm pub-follow-btn">Войти, чтобы подписаться</a>
+          ) : isSelf ? (
+            <a href="/cabinet#panel-settings" class="btn btn-sm pub-follow-btn">Настроить профиль →</a>
+          ) : (
+            <>
+              <span class="chip mono pub-mutual-chip" data-pub-mutual hidden={!isMutual}>
+                ★ Друзья
+              </span>
+              {!isMutual && isFollower && (
+                <span class="chip mono muted pub-back-chip" data-pub-follows-you>
+                  Подписан на вас
+                </span>
+              )}
+              <button
+                type="button"
+                class:list={['btn', 'btn-sm', 'pub-follow-btn', { primary: !isFollowing }]}
+                data-pub-follow={profile.username}
+                aria-pressed={isFollowing ? 'true' : 'false'}
+              >
+                {isFollowing ? 'Вы подписаны ✓' : 'Подписаться'}
+              </button>
+            </>
+          )}
+        </div>
+      </div>
+
+      <div class="pub-kpis">
+        <div class="pub-kpi">
+          <span class="pub-kpi-val">{stats.solvedTasks} / {TASK_BANK.length}</span>
+          <span class="mono muted pub-kpi-lbl">Решено задач</span>
+        </div>
+        <div class="pub-kpi">
+          <span class="pub-kpi-val">{stats.doneLessons} / {stats.publishedTotal}</span>
+          <span class="mono muted pub-kpi-lbl">Уроков пройдено</span>
+        </div>
+        <div class="pub-kpi">
+          <span class="pub-kpi-val">{stats.unlockedAchievements} / {stats.achievements.length}</span>
+          <span class="mono muted pub-kpi-lbl">Ачивки</span>
+        </div>
+        <div class="pub-kpi">
+          <span class="pub-kpi-val">{stats.streak.best} дн.</span>
+          <span class="mono muted pub-kpi-lbl">Лучшая серия</span>
+        </div>
+        {stats.solvedDrills > 0 && (
+          <div class="pub-kpi">
+            <span class="pub-kpi-val">{stats.solvedDrills} / 200</span>
+            <span class="mono muted pub-kpi-lbl">Тренажёры 100</span>
+          </div>
+        )}
+      </div>
+    </section>
+
+    {pinnedList.length > 0 && (
+      <section class="surface pub-win" aria-label="Витрина ачивок">
+        <h2 class="pub-sec-h">Витрина ачивок</h2>
+        <div class="pub-showcase">
+          {pinnedList.map((a) => (
+            <article class="pub-pin-card">
+              <span class="pub-ach-ico is-pin" aria-hidden="true">
+                <PixelIcon name={a.icon} size={20} />
+              </span>
+              <div class="pub-ach-meta">
+                <span class="pub-ach-title">{a.title}</span>
+                <span class="pub-ach-desc muted">{a.desc}</span>
+              </div>
+            </article>
+          ))}
+        </div>
+      </section>
+    )}
+
+    <section class="pub-drills-grid" aria-label="Прогресс по тренажёрам NumPy 100 и Pandas 100">
+      <a href="/tasks/numpy-100" class="surface is-interactive pub-drill-card">
+        <div class="pub-drill-head">
+          <span class="chip mono pub-drill-tag">
+            <PixelIcon name="numpy" size={14} />
+            <span>NumPy 100</span>
+          </span>
+          <span class="mono pub-drill-cnt">{stats.solvedNumpy100} / 100</span>
+        </div>
+        <progress
+          class="pub-drill-bar is-ok"
+          value={stats.solvedNumpy100}
+          max={100}
+          aria-label={`Прогресс по тренажёру NumPy 100: ${stats.solvedNumpy100} из 100`}
+        ></progress>
+        <div class="pub-drill-foot muted">
+          <span>Задачи на массивы и оси</span>
+          <span class="mono pub-drill-go">Открыть →</span>
+        </div>
+      </a>
+
+      <a href="/tasks/pandas-100" class="surface is-interactive pub-drill-card">
+        <div class="pub-drill-head">
+          <span class="chip mono pub-drill-tag is-pd">
+            <PixelIcon name="pandas" size={14} />
+            <span>Pandas 100</span>
+          </span>
+          <span class="mono pub-drill-cnt">{stats.solvedPandas100} / 100</span>
+        </div>
+        <progress
+          class="pub-drill-bar is-accent2"
+          value={stats.solvedPandas100}
+          max={100}
+          aria-label={`Прогресс по тренажёру Pandas 100: ${stats.solvedPandas100} из 100`}
+        ></progress>
+        <div class="pub-drill-foot muted">
+          <span>Задачи на DataFrame и Series</span>
+          <span class="mono pub-drill-go">Открыть →</span>
+        </div>
+      </a>
+    </section>
+
+    <section class="surface pub-win">
+      <h2 class="pub-sec-h">Прогресс по темам</h2>
+      <div class="pub-topics">
+        {stats.mastery.map((m) => (
+          <div class="pub-topic-row">
+            <div class="pub-topic-head">
+              <span class="pub-topic-name">{m.topic.title}</span>
+              <span class="mono muted pub-topic-cnt">
+                {m.tasksSolved}/{m.tasksTotal} задач · {m.masteryPct}%
+              </span>
+            </div>
+            <progress
+              class="pub-topic-bar"
+              value={m.masteryPct}
+              max={100}
+              aria-label={`${m.topic.title}: ${m.masteryPct}%`}
+            ></progress>
+          </div>
+        ))}
+      </div>
+    </section>
+
+    <section class="surface pub-win">
+      <h2 class="pub-sec-h">Ачивки ({stats.unlockedAchievements}/{stats.achievements.length})</h2>
+      <div class="pub-achs">
+        {stats.achievements.map((a) => (
+          <div class:list={['pub-ach', { 'is-unlocked': a.unlocked }]}>
+            <span class="pub-ach-ico" aria-hidden="true">
+              <PixelIcon name={a.icon} size={18} />
+            </span>
+            <div class="pub-ach-meta">
+              <span class="pub-ach-title">{a.title}</span>
+              <span class="pub-ach-desc muted">{a.desc}</span>
+            </div>
+            <span class="mono pub-ach-stat">
+              {a.unlocked ? '✓' : `${a.current}/${a.target}`}
+            </span>
+          </div>
+        ))}
+      </div>
+    </section>
+  </div>
+
+  <dialog
+    id="pub-social-dialog"
+    class="pub-dlg"
+    closedby="any"
+    aria-labelledby="pub-dlg-title"
+  >
+    <div class="win-bar pub-dlg-bar">
+      <span id="pub-dlg-title" class="win-title">Связи @{profile.username}</span>
+      <form method="dialog" class="pub-dlg-close-form">
+        <button type="submit" value="close" class="pub-dlg-x" aria-label="Закрыть">
+          <PixelIcon name="close" size={11} />
+        </button>
+      </form>
+    </div>
+    <div class="pub-dlg-body">
+      <div class="pub-dlg-tabs" role="tablist">
+        <button type="button" role="tab" class="btn btn-xs" data-soc-tab="followers" aria-selected="true">
+          Подписчики ({followersCards.length})
+        </button>
+        <button type="button" role="tab" class="btn btn-xs" data-soc-tab="following" aria-selected="false">
+          Подписки ({followingCards.length})
+        </button>
+        <button type="button" role="tab" class="btn btn-xs" data-soc-tab="friends" aria-selected="false">
+          Друзья ({friendsCards.length})
+        </button>
+      </div>
+
+      {[
+        { key: 'followers', list: followersCards, empty: 'Подписчиков пока нет.' },
+        { key: 'following', list: followingCards, empty: 'Подписок пока нет.' },
+        { key: 'friends', list: friendsCards, empty: 'Взаимных друзей пока нет.' },
+      ].map((pane, idx) => (
+        <div class="pub-dlg-list" data-soc-pane={pane.key} hidden={idx !== 0}>
+          {pane.list.length === 0 ? (
+            <p class="muted mono pub-dlg-empty">{pane.empty}</p>
+          ) : (
+            pane.list.map((u) => (
+              <a href={`/u/${u.username}`} class="pub-mini-card">
+                <AvatarFrame frame={u.frame} size="sm" avatarUrl={u.avatarUrl} initial={u.initial} />
+                <div class="pub-mini-meta">
+                  <div class="pub-mini-top">
+                    <strong>{u.displayName}</strong>
+                    <span class="mono muted pub-mini-handle">@{u.username}</span>
+                    <ProfileTitleBadge titleId={u.title} small />
+                  </div>
+                  <span class="mono muted pub-mini-lvl">Ур. {u.level} · {u.xp} XP</span>
+                </div>
+              </a>
+            ))
+          )}
+        </div>
+      ))}
+    </div>
+  </dialog>
+</Base>
+
+<script is:inline>
+  (() => {
+    const followBtn = document.querySelector('[data-pub-follow]');
+    if (followBtn instanceof HTMLButtonElement) {
+      followBtn.addEventListener('click', async () => {
+        const username = followBtn.dataset.pubFollow;
+        if (!username || followBtn.disabled) return;
+        const currentlyFollowing = followBtn.getAttribute('aria-pressed') === 'true';
+        const action = currentlyFollowing ? 'unfollow' : 'follow';
+        followBtn.disabled = true;
+        try {
+          const res = await fetch('/api/cabinet/follow', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ username, action }),
+          });
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok) throw new Error(data.error || 'Не удалось обновить подписку');
+
+          const isFollowing = Boolean(data.isFollowing);
+          const isMutual = Boolean(data.isMutual);
+          followBtn.setAttribute('aria-pressed', isFollowing ? 'true' : 'false');
+          followBtn.classList.toggle('primary', !isFollowing);
+          followBtn.textContent = isFollowing ? 'Вы подписаны ✓' : 'Подписаться';
+
+          const mutualEl = document.querySelector('[data-pub-mutual]');
+          if (mutualEl instanceof HTMLElement) mutualEl.hidden = !isMutual;
+          const followsYouEl = document.querySelector('[data-pub-follows-you]');
+          if (followsYouEl instanceof HTMLElement) followsYouEl.hidden = isMutual;
+
+          const followersCnt = document.querySelector('[data-pub-followers-cnt]');
+          if (followersCnt && typeof data.followersCount === 'number') {
+            followersCnt.textContent = String(data.followersCount);
+          }
+          const friendsCnt = document.querySelector('[data-pub-friends-cnt]');
+          if (friendsCnt && typeof data.mutualCount === 'number') {
+            friendsCnt.textContent = String(data.mutualCount);
+          }
+        } catch {}
+        followBtn.disabled = false;
+      });
+    }
+
+    const dlg = document.getElementById('pub-social-dialog');
+    const tabBtns = [...document.querySelectorAll('[data-soc-tab]')];
+    const panes = [...document.querySelectorAll('[data-soc-pane]')];
+
+    const switchPane = (key) => {
+      for (const b of tabBtns) {
+        const active = b.getAttribute('data-soc-tab') === key;
+        b.setAttribute('aria-selected', active ? 'true' : 'false');
+        b.classList.toggle('primary', active);
+      }
+      for (const p of panes) {
+        if (p instanceof HTMLElement) p.hidden = p.getAttribute('data-soc-pane') !== key;
+      }
+    };
+
+    for (const b of tabBtns) {
+      b.addEventListener('click', () => {
+        const key = b.getAttribute('data-soc-tab');
+        if (key) switchPane(key);
+      });
+    }
+
+    document.querySelectorAll('[data-open-social]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const key = btn.getAttribute('data-open-social') || 'followers';
+        switchPane(key);
+        if (dlg instanceof HTMLDialogElement) dlg.showModal();
+      });
+    });
+  })();
+</script>
+
+<style>
+  .pub-main {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 1.25rem;
+  }
+
+  .pub-crumb {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    flex-wrap: wrap;
+    font-size: 0.85rem;
+    color: var(--muted);
+  }
+
+  .pub-crumb a {
+    color: var(--muted);
+    text-decoration: none;
+  }
+
+  .pub-crumb a:hover {
+    color: var(--accent-ink);
+    text-decoration: underline;
+  }
+
+  .pub-win {
+    padding: 1.3rem 1.35rem;
+    min-width: 0;
+  }
+
+  .pub-crumb,
+  .pub-name-row,
+  .pub-rank-row,
+  .pub-soc-actions,
+  .pub-topic-name {
+    overflow-wrap: anywhere;
+    min-width: 0;
+  }
+
+  .pub-name-row :global(.pt-badge) {
+    white-space: normal;
+  }
+
+  .pub-sec-h {
+    margin: 0 0 0.9rem;
+    font-family: var(--font-pixel);
+    font-size: 1.4rem;
+    line-height: 1.15;
+  }
+
+  .pub-hero {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 1.15rem 1.45rem;
+    align-items: center;
+  }
+
+  .pub-hero-info {
+    display: grid;
+    gap: 0.48rem;
+    min-width: 0;
+  }
+
+  .pub-name-row {
+    display: flex;
+    align-items: center;
+    gap: 0.55rem;
+    flex-wrap: wrap;
+  }
+
+  .pub-title {
+    margin: 0;
+    font-family: var(--font-pixel);
+    font-size: clamp(1.7rem, 3.2vw, 2.25rem);
+    line-height: 1;
+  }
+
+  .pub-handle {
+    font-size: 0.85rem;
+  }
+
+  .pub-bio {
+    margin: 0;
+    font-size: 0.94rem;
+    line-height: 1.45;
+    max-width: 64ch;
+    overflow-wrap: anywhere;
+  }
+
+  .pub-rank-row {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    flex-wrap: wrap;
+  }
+
+  .pub-rank-img {
+    width: 32px;
+    height: 32px;
+    image-rendering: pixelated;
+    display: block;
+  }
+
+  .pub-rank-chip {
+    border-color: var(--accent-ink);
+    color: var(--accent-ink);
+  }
+
+  .pub-kgl-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    text-decoration: none;
+    color: var(--accent-2);
+    border-color: var(--accent-2);
+  }
+
+  .pub-joined {
+    font-size: 0.78rem;
+  }
+
+  .pub-xp-bar,
+  .pub-topic-bar {
+    width: 100%;
+    height: 8px;
+    border: 1.5px solid var(--line);
+    background: var(--bg);
+    appearance: none;
+  }
+
+  .pub-xp-bar::-webkit-progress-bar,
+  .pub-topic-bar::-webkit-progress-bar {
+    background: transparent;
+  }
+
+  .pub-xp-bar::-webkit-progress-value {
+    background: var(--accent-bg);
+  }
+
+  .pub-xp-bar::-moz-progress-bar {
+    background: var(--accent-bg);
+  }
+
+  .pub-topic-bar::-webkit-progress-value {
+    background: var(--ok);
+  }
+
+  .pub-topic-bar::-moz-progress-bar {
+    background: var(--ok);
+  }
+
+  .pub-social-row {
+    margin-top: 0.95rem;
+    padding-top: 0.85rem;
+    border-top: 1px dashed color-mix(in srgb, var(--line) 42%, transparent);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    flex-wrap: wrap;
+  }
+
+  .pub-soc-counts {
+    display: flex;
+    align-items: center;
+    gap: 0.58rem;
+    flex-wrap: wrap;
+  }
+
+  .pub-soc-stat {
+    --soc-accent: var(--accent);
+    display: inline-flex;
+    align-items: center;
+    gap: 0.48rem;
+    min-height: 44px;
+    padding: 0.42rem 0.85rem 0.42rem 0.72rem;
+    border: 2px solid color-mix(in srgb, var(--soc-accent) 62%, var(--line));
+    border-left: 4px solid var(--soc-accent);
+    background: color-mix(in srgb, var(--soc-accent) 11%, var(--panel-2));
+    box-shadow: var(--shadow-sm);
+    color: var(--fg);
+    font-family: inherit;
+    font-size: 0.84rem;
+    cursor: pointer;
+    transition:
+      transform var(--dur-instant, 0.1s) ease,
+      border-color 0.12s ease,
+      background-color 0.12s ease,
+      box-shadow 0.12s ease;
+  }
+
+  .pub-soc-stat.is-followers {
+    --soc-accent: var(--accent-2);
+  }
+
+  .pub-soc-stat.is-following {
+    --soc-accent: var(--accent);
+  }
+
+  .pub-soc-stat.is-friends {
+    --soc-accent: var(--ok);
+  }
+
+  .pub-soc-stat :global(.pub-soc-ico) {
+    color: var(--soc-accent);
+    flex: none;
+  }
+
+  .pub-soc-num {
+    font-family: var(--font-pixel);
+    font-size: 1.45rem;
+    line-height: 1;
+    color: var(--fg);
+  }
+
+  .pub-soc-lbl {
+    font-size: 0.84rem;
+    font-weight: 600;
+    color: color-mix(in srgb, var(--fg) 88%, var(--muted));
+  }
+
+  .pub-soc-stat:hover,
+  .pub-soc-stat:focus-visible {
+    border-color: var(--soc-accent);
+    background: color-mix(in srgb, var(--soc-accent) 18%, var(--panel-2));
+    transform: translate(-1px, -1px);
+    box-shadow: 3px 3px 0 color-mix(in srgb, var(--soc-accent) 55%, var(--line));
+  }
+
+  .pub-soc-stat:active {
+    transform: translate(1px, 1px);
+    box-shadow: none;
+  }
+
+  .pub-soc-actions {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    flex-wrap: wrap;
+  }
+
+  .pub-mutual-chip {
+    border-color: var(--ok);
+    color: var(--ok);
+    background: color-mix(in srgb, var(--ok) 12%, var(--panel));
+  }
+
+  .pub-follow-btn {
+    min-height: 44px;
+    padding-inline: 0.9rem;
+  }
+
+  .pub-kpis {
+    margin-top: 0.95rem;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(140px, 100%), 1fr));
+    gap: 0.65rem;
+  }
+
+  .pub-kpi {
+    border: var(--border-subtle);
+    background: var(--panel-2);
+    padding: 0.65rem 0.8rem;
+    display: grid;
+    gap: 0.2rem;
+  }
+
+  .pub-kpi-val {
+    font-family: var(--font-pixel);
+    font-size: 1.65rem;
+    line-height: 1;
+  }
+
+  .pub-kpi-lbl {
+    font-size: 0.78rem;
+  }
+
+  .pub-showcase {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr));
+    gap: 0.65rem;
+  }
+
+  .pub-pin-card {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: center;
+    gap: 0.65rem;
+    padding: 0.7rem 0.85rem;
+    border: 2px solid var(--accent-3);
+    background: color-mix(in srgb, var(--accent-3) 8%, var(--panel-2));
+  }
+
+  .pub-ach-ico.is-pin {
+    border-color: var(--accent-3);
+    color: var(--accent-3);
+  }
+
+  .pub-drills-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.9rem;
+  }
+
+  @media (min-width: 680px) {
+    .pub-drills-grid {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+
+  .pub-drill-card {
+    display: grid;
+    gap: 0.55rem;
+    padding: 0.95rem 1.05rem;
+    text-decoration: none;
+    color: var(--fg);
+  }
+
+  .pub-drill-head,
+  .pub-drill-foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.65rem;
+    flex-wrap: wrap;
+  }
+
+  .pub-drill-tag {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    color: var(--accent-ink);
+    border-color: var(--accent-ink);
+  }
+
+  .pub-drill-tag.is-pd {
+    color: var(--accent-2);
+    border-color: var(--accent-2);
+  }
+
+  .pub-drill-cnt {
+    font-size: 0.86rem;
+    font-weight: 700;
+    color: var(--fg);
+  }
+
+  .pub-drill-bar {
+    width: 100%;
+    height: 8px;
+    border: 1.5px solid var(--line);
+    background: var(--bg);
+    appearance: none;
+    -webkit-appearance: none;
+    overflow: clip;
+  }
+
+  .pub-drill-bar::-webkit-progress-bar {
+    background: transparent;
+  }
+
+  .pub-drill-bar.is-ok::-webkit-progress-value {
+    background: var(--ok);
+  }
+
+  .pub-drill-bar.is-ok::-moz-progress-bar {
+    background: var(--ok);
+  }
+
+  .pub-drill-bar.is-accent2::-webkit-progress-value {
+    background: var(--accent-2);
+  }
+
+  .pub-drill-bar.is-accent2::-moz-progress-bar {
+    background: var(--accent-2);
+  }
+
+  .pub-drill-foot {
+    font-size: 0.84rem;
+  }
+
+  .pub-drill-go {
+    color: var(--accent-ink);
+    font-weight: 700;
+  }
+
+  .pub-topics {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr));
+    gap: 0.75rem 1rem;
+  }
+
+  .pub-topic-row {
+    display: grid;
+    gap: 0.3rem;
+  }
+
+  .pub-topic-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 0.5rem;
+    flex-wrap: wrap;
+  }
+
+  .pub-topic-name {
+    font-weight: 600;
+    font-size: 0.94rem;
+  }
+
+  .pub-topic-cnt {
+    font-size: 0.78rem;
+  }
+
+  .pub-achs {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr));
+    gap: 0.65rem;
+  }
+
+  .pub-ach {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 0.6rem;
+    padding: 0.6rem 0.75rem;
+    border: 1px dashed color-mix(in srgb, var(--line) 42%, transparent);
+    background: var(--panel-2);
+    opacity: 0.7;
+  }
+
+  .pub-ach.is-unlocked {
+    opacity: 1;
+    border: 1.5px solid var(--ok);
+    background: color-mix(in srgb, var(--ok) 8%, var(--panel-2));
+  }
+
+  .pub-ach-ico {
+    width: 30px;
+    height: 30px;
+    border: 1.5px solid var(--line);
+    background: var(--panel-2);
+    display: grid;
+    place-items: center;
+    color: var(--muted);
+  }
+
+  .pub-ach.is-unlocked .pub-ach-ico {
+    border-color: var(--ok);
+    color: var(--ok);
+  }
+
+  .pub-ach-meta {
+    display: grid;
+    gap: 0.1rem;
+    min-width: 0;
+  }
+
+  .pub-ach-title {
+    font-weight: 600;
+    font-size: 0.9rem;
+  }
+
+  .pub-ach-desc {
+    font-size: 0.78rem;
+    line-height: 1.28;
+  }
+
+  .pub-ach-stat {
+    font-size: 0.8rem;
+    color: var(--ok);
+  }
+
+  .pub-dlg {
+    width: min(540px, calc(100vw - 24px));
+    max-width: 100%;
+    padding: 0;
+    margin: auto;
+    border: 2px solid var(--line);
+    background: var(--panel);
+    color: var(--fg);
+    box-shadow: var(--shadow);
+  }
+
+  .pub-dlg::backdrop {
+    background: var(--backdrop);
+    backdrop-filter: blur(4px);
+  }
+
+  .pub-dlg-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0.55rem 0.8rem;
+  }
+
+  .pub-dlg-x {
+    min-width: 32px;
+    min-height: 32px;
+    display: grid;
+    place-items: center;
+    border: 1.5px solid var(--line);
+    background: var(--panel);
+    color: var(--fg);
+    cursor: pointer;
+  }
+
+  .pub-dlg-body {
+    padding: 0.95rem 1.05rem 1.15rem;
+    display: grid;
+    gap: 0.85rem;
+  }
+
+  .pub-dlg-tabs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.45rem;
+  }
+
+  .pub-dlg-tabs .btn {
+    min-height: 40px;
+  }
+
+  .pub-dlg-list {
+    display: grid;
+    gap: 0.55rem;
+    max-height: 55vh;
+    overflow-y: auto;
+  }
+
+  .pub-dlg-empty {
+    margin: 0.4rem 0;
+    font-size: 0.86rem;
+  }
+
+  .pub-mini-card {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    padding: 0.65rem 0.75rem;
+    border: 1.5px solid color-mix(in srgb, var(--line) 45%, transparent);
+    background: var(--panel-2);
+    text-decoration: none;
+    color: var(--fg);
+  }
+
+  .pub-mini-card:hover {
+    border-color: var(--accent-ink);
+  }
+
+  .pub-mini-meta {
+    display: grid;
+    gap: 0.2rem;
+    min-width: 0;
+  }
+
+  .pub-mini-top {
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+    flex-wrap: wrap;
+  }
+
+  .pub-mini-handle,
+  .pub-mini-lvl {
+    font-size: 0.78rem;
+  }
+
+  @media (max-width: 640px) {
+    .pub-main {
+      gap: 1rem;
+    }
+
+    .pub-win {
+      padding: clamp(0.8rem, 3.8vw, 1.15rem);
+    }
+
+    .pub-win.pb-banner {
+      padding: 1.15rem max(1rem, 3.8vw);
+    }
+
+    .pub-hero {
+      grid-template-columns: auto minmax(0, 1fr);
+      gap: 1.15rem 1.35rem;
+    }
+
+    .pub-hero > :global(.af-wrap) {
+      --af-size: var(--profile-avatar-size);
+    }
+
+    .pub-hero > :global(.af-wrap:not([data-frame='none'])) {
+      margin-inline: 5px 3px;
+    }
+
+    .pub-hero-info {
+      display: contents;
+    }
+
+    .pub-name-row {
+      gap: 0.4rem;
+    }
+
+    .pub-title {
+      width: 100%;
+      font-size: clamp(1.48rem, 6.5vw, 1.9rem);
+      line-height: 1.08;
+      text-wrap: balance;
+    }
+
+    .pub-handle {
+      font-size: clamp(0.68rem, 3.15vw, 0.78rem);
+      padding-inline: 0.36rem;
+    }
+
+    .pub-hero-info > :not(.pub-name-row) {
+      grid-column: 1 / -1;
+    }
+
+    .pub-rank-row {
+      display: grid;
+      grid-template-columns: auto minmax(0, 1fr);
+      justify-items: start;
+    }
+
+    .pub-rank-row > :is(.pub-kgl-chip, .pub-joined) {
+      grid-column: 1 / -1;
+    }
+
+    .pub-soc-counts {
+      width: 100%;
+      display: grid;
+      grid-template-columns: 1.2fr 1fr 0.85fr;
+      gap: 0.4rem;
+      align-items: stretch;
+    }
+
+    .pub-soc-stat {
+      display: grid;
+      grid-template-columns: auto auto;
+      align-content: center;
+      justify-content: center;
+      padding: 0.45rem 0.1rem;
+      gap: 0.18rem 0.3rem;
+      border-left-width: 2px;
+      border-top: 3px solid var(--soc-accent);
+    }
+
+    .pub-soc-lbl {
+      grid-column: 1 / -1;
+      font: 600 clamp(0.68rem, 3.1vw, 0.85rem)/1.3 var(--font-body);
+    }
+
+    .pub-soc-actions, .pub-follow-btn {
+      width: 100%;
+    }
+
+    .pub-kpis {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 0.5rem;
+    }
+
+    .pub-kpi {
+      padding: 0.65rem;
+    }
+
+    .pub-kpi:last-child:nth-child(odd) {
+      grid-column: 1 / -1;
+    }
+  }
+
+  @media (max-width: 350px) {
+    .pub-title {
+      font-size: max(1.25rem, 6.25vw);
+    }
+
+    .pub-handle {
+      padding-inline: 0.18rem;
+      letter-spacing: -0.035em;
+    }
+
+    .pub-name-row :global(.pt-badge) {
+      padding-inline: 0.4rem;
+      font-size: 0.72rem;
+      gap: 0.28rem;
+    }
+  }
+</style>

@@ -1,0 +1,1427 @@
+---
+import 'katex/dist/katex.min.css';
+import '../../../styles/prose.css';
+import '../../../styles/widgets.css';
+import Base from '../../../layouts/Base.astro';
+import SigmaMascot from '../../../components/SigmaMascot.astro';
+import Window from '../../../components/Window.astro';
+import PixelIcon from '../../../components/PixelIcon.astro';
+import Rating from '../../../components/Rating.astro';
+import { getCourse, getLesson, formatDate, formatPublishAt } from '../../../lib/content';
+import { SITES } from '../../../lib/site';
+import { buildLessonJsonLd } from '../../../lib/seo';
+import { DIFFICULTY_LABEL, TASK_BANK } from '../../../lib/task-bank';
+
+const { course: courseSlug = '', lesson: lessonSlug = '' } = Astro.params;
+// Черновики видны только тебе (когда вошёл в админку).
+const opts = { drafts: Astro.locals.isAdmin };
+const lesson = await getLesson(courseSlug, lessonSlug, opts);
+const course = lesson && (await getCourse(courseSlug, opts));
+if (!lesson || !course) return Astro.rewrite('/404');
+const lessonTasks = TASK_BANK.filter((t) => t.lesson?.course === course.slug && t.lesson?.slug === lesson.slug);
+const isAdminPreview = Boolean(Astro.locals.isAdmin && Astro.url.searchParams.get('preview') === '1');
+const isLockedScheduled = Boolean(lesson.scheduled && !isAdminPreview);
+const latestPublishedLesson = course.lessons.filter((l) => !l.draft && !l.scheduled && l.slug !== lesson.slug).at(-1);
+const key = `${course.slug}/${lesson.slug}`;
+const hasToc = !isLockedScheduled && lesson.toc.length > 1;
+const fullOgUrl = `${SITES.school.url}/og/courses/${course.slug}/${lesson.slug}.png`;
+// для «продолжить чтение» на главной и странице курса
+const ref = (l: { slug: string; label: string; plain: string }) => ({
+  href: `/courses/${course.slug}/${l.slug}`,
+  label: l.label,
+  title: l.plain,
+});
+const last = { key, ...ref(lesson), next: lesson.next ? ref(lesson.next) : undefined };
+---
+
+<Base
+  title={lesson.plain}
+  section="courses"
+  description={isLockedScheduled ? `Урок выйдет ${formatPublishAt(lesson.publishAt)}.` : lesson.description}
+  type={isLockedScheduled ? 'website' : 'article'}
+  publishedTime={isLockedScheduled ? undefined : lesson.date}
+  modifiedTime={isLockedScheduled ? undefined : lesson.date}
+  noindex={lesson.draft || lesson.scheduled}
+  jsonLd={isLockedScheduled ? undefined : buildLessonJsonLd(course, lesson, fullOgUrl)}
+>
+  <div class="progress" aria-hidden="true"><span class="progress-fill"></span></div>
+
+  <!-- Плавающий бар для телефонов: слева уроки курса, справа разделы урока -->
+  <div class="lbar">
+    <button class="lbar-btn lbar-lessons" type="button" data-open="side" aria-label="Уроки курса" aria-controls="side" aria-expanded="false">
+      <PixelIcon name="list" size={14} />
+      <span>{lesson.label || 'Уроки'}</span>
+    </button>
+    <span class="lbar-now" id="lbar-now">{lesson.plain}</span>
+    {
+      hasToc && (
+        <button class="lbar-btn lbar-toc" type="button" data-open="toc" aria-label="Разделы урока" aria-controls="toc" aria-expanded="false">
+          <span class="lbar-toc-text">разделы</span>
+          <PixelIcon name="toc" size={16} />
+        </button>
+      )
+    }
+    <span class="lbar-progress" aria-hidden="true"><span class="progress-fill"></span></span>
+  </div>
+  <div class="scrim" data-close aria-hidden="true"></div>
+
+  <div class="reader wrap">
+    <aside class="side drawer from-left" id="side" aria-label="Уроки курса">
+      <div class="side-box">
+        <div class="box-head pixel">
+          <a href={`/courses/${course.slug}`}>☰ {course.title}</a>
+          <button class="drawer-x" type="button" data-close aria-label="Закрыть"><PixelIcon name="close" size={10} /></button>
+        </div>
+        <ol class="side-list">
+          {
+            course.lessons.map((l) => (
+              <li data-lesson={`${course.slug}/${l.slug}`} data-scheduled={l.scheduled ? '1' : undefined}>
+                <a href={`/courses/${course.slug}/${l.slug}`} aria-current={l.slug === lesson.slug ? 'page' : undefined}>
+                  <span class="lbl pixel">{l.label}</span>
+                  <span class="ttl" set:html={l.titleHtml} />
+                  {l.scheduled && <span class="sched-tag pixel">скоро · {formatPublishAt(l.publishAt, { short: true })}</span>}
+                </a>
+              </li>
+            ))
+          }
+        </ol>
+      </div>
+    </aside>
+
+    <article class="article">
+      <header class="head">
+        <nav class="crumbs pixel" aria-label="Навигация">
+          <a href="/courses">Курсы</a> / <a href={`/courses/${course.slug}`}>{course.title}</a><span> / {lesson.label}</span>
+        </nav>
+        <div class="chips">
+          <span class="chip hot">{lesson.label}</span>
+          {lesson.draft && <span class="chip draft-chip">черновик: виден только тебе</span>}
+          {lesson.scheduled && (
+            <span class="chip sched-chip">
+              <PixelIcon name="lock" size={14} />
+              {isAdminPreview
+                ? `запланирован на ${formatPublishAt(lesson.publishAt)}`
+                : `Урок выйдет ${formatPublishAt(lesson.publishAt)}`}
+            </span>
+          )}
+          {
+            Astro.locals.isAdmin && lesson.scheduled && (
+              <a
+                class="chip"
+                href={isAdminPreview ? Astro.url.pathname : `${Astro.url.pathname}?preview=1`}
+              >
+                {isAdminPreview ? 'вид с замком' : 'предпросмотр'}
+              </a>
+            )
+          }
+          {
+            Astro.locals.isAdmin && (
+              <a class="chip edit-chip" href={`/admin/edit?course=${course.slug}&lesson=${lesson.slug}`}>
+                <PixelIcon name="edit" size={10} /> редактировать
+              </a>
+            )
+          }
+        </div>
+        <h1 set:html={lesson.titleHtml} />
+        <p class="meta muted">
+          {
+            isLockedScheduled ? (
+              <span>выход: {formatPublishAt(lesson.publishAt)}</span>
+            ) : (
+              <>
+                {lesson.date && <time datetime={lesson.date}>{formatDate(lesson.date)}</time>}
+                <span> · {lesson.minutes} мин чтения</span>
+              </>
+            )
+          }
+        </p>
+      </header>
+
+      {
+        isLockedScheduled ? (
+          <Window title="upcoming_lesson.exe" class="sched-lock">
+            <div class="sched-lock-in">
+              <div class="sched-stage">
+                <button
+                  type="button"
+                  class="sched-hero-btn"
+                  aria-label="Сигма-чан — покрутить замки"
+                  title="Покрутить замки"
+                >
+                  <SigmaMascot pose="secret" />
+                </button>
+              </div>
+
+              <p class="sched-when">Урок выйдет {formatPublishAt(lesson.publishAt)}</p>
+
+              <div class="sched-timer" id="sched-cd" data-release={lesson.publishAt}>
+                <div class="cd-cell">
+                  <b class="cd-num pixel" id="cd-d">--</b>
+                  <span class="cd-lbl mono muted">дни</span>
+                </div>
+                <span class="cd-sep pixel" aria-hidden="true">:</span>
+                <div class="cd-cell">
+                  <b class="cd-num pixel" id="cd-h">--</b>
+                  <span class="cd-lbl mono muted">часы</span>
+                </div>
+                <span class="cd-sep pixel" aria-hidden="true">:</span>
+                <div class="cd-cell">
+                  <b class="cd-num pixel" id="cd-m">--</b>
+                  <span class="cd-lbl mono muted">мин</span>
+                </div>
+                <span class="cd-sep pixel" aria-hidden="true">:</span>
+                <div class="cd-cell">
+                  <b class="cd-num pixel" id="cd-s">--</b>
+                  <span class="cd-lbl mono muted">сек</span>
+                </div>
+              </div>
+              <p class="sched-done-msg pixel" id="cd-done" hidden>Урок открывается…</p>
+
+              <div class="sched-actions">
+                {latestPublishedLesson && (
+                  <a class="btn small" href={`/courses/${course.slug}/${latestPublishedLesson.slug}`}>
+                    ← {latestPublishedLesson.label}
+                  </a>
+                )}
+                <a class="btn small primary" href={`/courses/${course.slug}`}>
+                  Ко всем урокам курса
+                </a>
+                {Astro.locals.isAdmin && (
+                  <a class="btn small" href="?preview=1">
+                    Предпросмотр
+                  </a>
+                )}
+              </div>
+            </div>
+          </Window>
+        ) : (
+          <>
+            <div class="prose" set:html={lesson.html} />
+
+            <button class="resume" id="resume" type="button" hidden>↓ продолжить с <b></b></button>
+
+            {lessonTasks.length > 0 && (
+              <section class="surface lesson-tasks-win">
+                <div class="lt-head">
+                  <div>
+                    <h2 class="lt-title">Закрепить на практике</h2>
+                    <p class="muted lt-sub">Задачи из банка по теме этого урока.</p>
+                  </div>
+                  <span class="chip hot mono">{(() => {
+                    const n = lessonTasks.length;
+                    const m10 = n % 10;
+                    const m100 = n % 100;
+                    const w = m10 === 1 && m100 !== 11 ? 'задача' : m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14) ? 'задачи' : 'задач';
+                    return `${n} ${w}`;
+                  })()}</span>
+                </div>
+                <div class="lt-list">
+                  {lessonTasks.slice(0, 5).map((t) => (
+                    <a
+                      class="lt-row"
+                      href={`/tasks?topic=${t.topic}&task=${t.id}`}
+                      data-lt-task={t.id}
+                    >
+                      <span class:list={['chip', 'mono', 'lt-diff', `is-${t.difficulty}`]}>
+                        {DIFFICULTY_LABEL[t.difficulty]}
+                      </span>
+                      <span class="lt-row-title">{t.title}</span>
+                      <span class="lt-arrow mono" data-lt-mark>→</span>
+                    </a>
+                  ))}
+                </div>
+                <div class="lt-foot">
+                  <a class="btn small" href={`/tasks?topic=${lessonTasks[0].topic}`}>
+                    Открыть задачи по теме →
+                  </a>
+                </div>
+              </section>
+            )}
+
+            {!lesson.draft && <Rating course={course.slug} lesson={lesson.slug} />}
+            {!lesson.draft && (
+              <div class="lesson-report-row">
+                <button
+                  type="button"
+                  class="lesson-report-btn mono muted"
+                  data-lesson-report
+                  data-target-id={`${course.slug}/${lesson.slug}`}
+                  data-target-title={lesson.plain}
+                >
+                  <PixelIcon name="flag" size={14} />
+                  <span>Нашли опечатку или неточность?</span>
+                </button>
+              </div>
+            )}
+          </>
+        )
+      }
+
+      <nav class="pager" aria-label="Соседние уроки">
+        {
+          lesson.prev ? (
+            <a class="pager-link" href={`/courses/${course.slug}/${lesson.prev.slug}`} title={lesson.prev.plain} rel="prev">
+              <span aria-hidden="true">←</span>{lesson.prev.label}
+            </a>
+          ) : (
+            <span class="pager-spacer" />
+          )
+        }
+        {
+          lesson.next ? (
+            <a class="pager-link next" href={`/courses/${course.slug}/${lesson.next.slug}`} title={lesson.next.plain} rel="next">
+              {lesson.next.label}<span aria-hidden="true">→</span>
+            </a>
+          ) : (
+            <span class="pager-end pixel">★ это последний урок. Новые скоро!</span>
+          )
+        }
+      </nav>
+    </article>
+
+    {
+      hasToc && (
+        <aside class="toc drawer from-right" id="toc" aria-label="Разделы урока">
+          <div class="side-box">
+            <div class="box-head flat pixel">
+              <span>содержание</span>
+              <button class="drawer-x" type="button" data-close aria-label="Закрыть">
+                <PixelIcon name="close" size={10} />
+              </button>
+            </div>
+            <ol class="toc-list">
+              {lesson.toc.map((t) => (
+                <li class={`d${t.depth}`}>
+                  <a href={`#${t.id}`}>{t.text}</a>
+                </li>
+              ))}
+            </ol>
+          </div>
+        </aside>
+      )
+    }
+  </div>
+</Base>
+
+<script is:inline define:vars={{ key, last, isLockedScheduled }}>
+  // Прогресс чтения хранится только в браузере читателя (ключи описаны в src/scripts/progress.ts).
+  const store = {
+    get: (k) => {
+      try {
+        return localStorage.getItem(k);
+      } catch {
+        return null;
+      }
+    },
+    set: (k, v) => {
+      try {
+        localStorage.setItem(k, v);
+      } catch {}
+    },
+  };
+
+  if (isLockedScheduled) {
+    const cd = document.getElementById('sched-cd');
+    const cdD = document.getElementById('cd-d');
+    const cdH = document.getElementById('cd-h');
+    const cdM = document.getElementById('cd-m');
+    const cdS = document.getElementById('cd-s');
+    const cdDone = document.getElementById('cd-done');
+    const relIso = cd?.dataset.release;
+    if (relIso && cdD && cdH && cdM && cdS) {
+      const targetMs = Date.parse(relIso);
+      const pad = (n) => String(n).padStart(2, '0');
+      let expired = false;
+      const tick = () => {
+        const diff = targetMs - Date.now();
+        if (!Number.isFinite(targetMs) || diff <= 0) {
+          cdD.textContent = '00';
+          cdH.textContent = '00';
+          cdM.textContent = '00';
+          cdS.textContent = '00';
+          if (cdDone) cdDone.hidden = false;
+          if (!expired) {
+            expired = true;
+            setTimeout(() => location.reload(), 1200);
+          }
+          return;
+        }
+        const totalSec = Math.floor(diff / 1000);
+        cdD.textContent = String(Math.floor(totalSec / 86400));
+        cdH.textContent = pad(Math.floor((totalSec % 86400) / 3600));
+        cdM.textContent = pad(Math.floor((totalSec % 3600) / 60));
+        cdS.textContent = pad(totalSec % 60);
+      };
+      tick();
+      setInterval(tick, 1000);
+    }
+
+  } else {
+    const fills = document.querySelectorAll('.progress-fill');
+    const article = document.querySelector('.article');
+    const prose = document.querySelector('.prose');
+    const wasRead = store.get('read:' + key) === '1';
+    let best = Number(store.get('prog:' + key)) || 0;
+    const savedPos = Number(store.get('pos:' + key)) || 0;
+    store.set('last', JSON.stringify(last));
+
+    let syncPushTimer;
+    let lastSyncedAt = 0;
+    const syncLesson = (immediate = false) => {
+      if (document.body.dataset.userAuth !== '1') return;
+      const send = () => {
+        lastSyncedAt = Date.now();
+        const pct = Math.max(best, Number(store.get('prog:' + key) || 0) || 0);
+        const pos = Number(store.get('pos:' + key));
+        const isRead = store.get('read:' + key) === '1';
+        fetch('/api/cabinet/progress', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          keepalive: true,
+          body: JSON.stringify({
+            lastLesson: key,
+            lessons: {
+              [key]: {
+                read: isRead,
+                progress: pct,
+                ...(Number.isFinite(pos) ? { pos } : {}),
+                updatedAt: new Date().toISOString(),
+              },
+            },
+          }),
+        }).catch(() => {});
+      };
+      clearTimeout(syncPushTimer);
+      if (immediate || Date.now() - lastSyncedAt > 8000) {
+        send();
+      } else {
+        syncPushTimer = setTimeout(send, 2500);
+      }
+    };
+
+    let readSent = wasRead;
+    const markRead = () => {
+      const wasReadBefore = store.get('read:' + key) === '1';
+      store.set('read:' + key, '1');
+      const curItem = document.querySelector(`[data-lesson="${key}"]`);
+      if (curItem) {
+        curItem.classList.add('is-read');
+        curItem.querySelector('.lbl')?.removeAttribute('data-p');
+      }
+      if (!readSent) {
+        readSent = true;
+        window.__track?.({ t: 'read' }); // статистика: урок дочитали
+        if (!wasReadBefore) {
+          window.__spNotifyXp?.({ delta: 20, label: 'Урок пройден' });
+        }
+      }
+      syncLesson(true);
+    };
+    // номер блока текста, который сейчас наверху экрана (под баром)
+    const topBlock = () => {
+      const kids = prose.children;
+      for (let i = 0; i < kids.length; i++) if (kids[i].getBoundingClientRect().bottom > 90) return i;
+      return Math.max(0, kids.length - 1);
+    };
+    const progress = () => {
+      const r = article.getBoundingClientRect();
+      const total = r.height - innerHeight;
+      return total > 0 ? Math.min(1, Math.max(0, -r.top / total)) : 1;
+    };
+    const paint = (p) => fills.forEach((f) => (f.style.width = (p * 100).toFixed(1) + '%'));
+    let timer;
+    const onScroll = () => {
+      const p = progress();
+      paint(p);
+      if (p > 0.9) markRead();
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        const pct = Math.round(p * 100);
+        if (pct > best) store.set('prog:' + key, String((best = pct)));
+        store.set('pos:' + key, String(topBlock()));
+        syncLesson(false);
+      }, 400);
+    };
+    paint(progress());
+    if (progress() > 0.9 && article.getBoundingClientRect().height <= innerHeight) markRead(); // короткий урок
+    addEventListener('scroll', onScroll, { passive: true });
+
+    // «Продолжить с N%»: если урок начинали, но не дочитали
+    const resume = document.getElementById('resume');
+    const target = prose.children[savedPos];
+    if (!wasRead && savedPos >= 3 && target && !location.hash) {
+      resume.querySelector('b').textContent = best + '%';
+      resume.hidden = false;
+      const hide = () => (resume.hidden = true);
+      resume.addEventListener('click', () => {
+        target.scrollIntoView({ block: 'start' });
+        hide();
+      });
+      setTimeout(hide, 12000);
+      addEventListener('scroll', () => scrollY > 800 && hide(), { passive: true });
+    }
+  }
+
+  // отметки в списке уроков: ✓ прочитано или процент (не для запланированных)
+  document.querySelectorAll('[data-lesson]:not([data-scheduled="1"])').forEach((el) => {
+    const k = el.dataset.lesson;
+    const lbl = el.querySelector('.lbl');
+    if (store.get('read:' + k) === '1') {
+      el.classList.add('is-read');
+      lbl?.removeAttribute('data-p');
+    } else {
+      const pct = store.get('prog:' + k);
+      if (Number(pct) > 0 && lbl) lbl.setAttribute('data-p', pct);
+    }
+  });
+
+  // Отметки решённых задач в блоке «Закрепить на практике»
+  try {
+    const tbRaw = store.get('sp_task_bank_v1');
+    const tbMap = tbRaw ? JSON.parse(tbRaw)?.tasks || {} : {};
+    document.querySelectorAll('[data-lt-task]').forEach((row) => {
+      const tid = row.getAttribute('data-lt-task') || '';
+      if (tbMap[tid]?.solved) {
+        row.classList.add('is-solved');
+        const mark = row.querySelector('[data-lt-mark]');
+        if (mark) mark.textContent = '✓';
+      }
+    });
+  } catch {}
+
+  // Подсветка текущего раздела в оглавлении (и его название в баре на телефоне).
+  const now = document.getElementById('lbar-now');
+  const lessonTitle = now.textContent;
+  const links = [...document.querySelectorAll('.toc a')];
+  const byId = new Map(links.map((a) => [decodeURIComponent(a.hash.slice(1)), a]));
+  // Текущий раздел = последний заголовок, который уже ушёл под верх экрана.
+  const heads = [...document.querySelectorAll('.prose h2[id], .prose h3[id]')].filter((h) => byId.has(h.id));
+  let current;
+  let ticking = false;
+  const updateSection = () => {
+    ticking = false;
+    let h;
+    const limit = parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop) + 4;
+    for (const x of heads) {
+      if (x.getBoundingClientRect().top <= limit) h = x;
+      else break;
+    }
+    if (h === current) return;
+    current = h;
+    links.forEach((a) => a.classList.remove('active'));
+    const a = h && byId.get(h.id);
+    a?.classList.add('active');
+    now.textContent = a?.textContent || lessonTitle;
+  };
+  addEventListener('scroll', () => ticking || ((ticking = true), requestAnimationFrame(updateSection)), { passive: true });
+  updateSection();
+
+  // Анимации (видео): играют без звука, пока видны на экране. Клик ставит на паузу.
+  // Если в системе просят меньше движения, сами не запускаются: включаются кликом.
+  const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const vio = new IntersectionObserver(
+    (entries) => {
+      for (const e of entries) {
+        const v = e.target;
+        if (e.isIntersecting && !calm && !v.dataset.paused) v.play().catch(() => {});
+        else if (!e.isIntersecting) v.pause();
+      }
+    },
+    { threshold: 0.25 },
+  );
+  document.querySelectorAll('.prose video.anim').forEach((v) => {
+    vio.observe(v);
+    v.addEventListener('click', () => {
+      if (v.paused) {
+        delete v.dataset.paused;
+        v.play().catch(() => {});
+      } else {
+        v.dataset.paused = '1';
+        v.pause();
+      }
+    });
+  });
+
+  // Кнопка «копировать» у блоков кода.
+  document.querySelectorAll('.copy-btn').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const code = btn.closest('.code-window')?.querySelector('pre')?.innerText ?? '';
+      await navigator.clipboard.writeText(code);
+      btn.textContent = 'скопировано ✓';
+      setTimeout(() => (btn.textContent = 'копировать'), 1500);
+    });
+  });
+</script>
+
+<script>
+  import '../../../scripts/reader-navigation';
+  import { mountWidgets } from '../../../scripts/widgets';
+  mountWidgets(document);
+
+  document.querySelectorAll<HTMLButtonElement>('[data-lesson-report]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      (window as any).__spOpenReport?.({
+        kind: 'lesson',
+        targetId: btn.dataset.targetId || location.pathname,
+        targetTitle: btn.dataset.targetTitle || document.title,
+        url: location.pathname,
+      });
+    });
+  });
+</script>
+
+<style>
+  .progress {
+    position: fixed;
+    top: calc(var(--header-h) + 2px);
+    left: 0;
+    right: 0;
+    height: 4px;
+    z-index: 19;
+  }
+  .progress-fill {
+    display: block;
+    height: 100%;
+    width: 0;
+    background: repeating-linear-gradient(90deg, var(--accent) 0 10px, transparent 10px 12px);
+  }
+
+  .reader.wrap {
+    width: min(var(--container-reader), 100% - var(--gutter) * 2);
+  }
+
+  .reader {
+    display: grid;
+    grid-template-columns: 232px minmax(0, 1fr) 212px;
+    gap: clamp(1.25rem, 2.5vw, 2.5rem);
+    margin-top: 2rem;
+    align-items: start;
+  }
+
+  .side,
+  .toc {
+    position: sticky;
+    top: 5rem;
+    max-height: calc(100dvh - 6rem);
+    overflow: auto;
+    padding: 4px;
+    scrollbar-width: thin;
+  }
+
+  .side-box {
+    border: 2px solid var(--line);
+    background: var(--panel);
+    box-shadow: var(--shadow-sm);
+  }
+
+  .box-head {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.45rem 0.5rem 0.45rem 0.7rem;
+    background: var(--title-grad);
+    color: var(--title-fg);
+    border-bottom: 2px solid var(--line);
+    line-height: 1.25;
+  }
+  .box-head > :first-child {
+    flex: 1;
+    color: inherit;
+    text-decoration: none;
+  }
+  .box-head.flat {
+    background: var(--panel-2);
+    color: var(--fg);
+  }
+
+  .drawer-x {
+    display: none;
+    place-items: center;
+    width: 2rem;
+    height: 2rem;
+    flex: none;
+    padding: 0;
+    background: var(--panel);
+    color: var(--fg);
+    border: 2px solid var(--line);
+    cursor: pointer;
+  }
+  .drawer-x :global(svg) {
+    display: block;
+  }
+
+  .side-list {
+    list-style: none;
+    margin: 0;
+    padding: 0.4rem;
+  }
+
+  .side-list a {
+    display: block;
+    padding: 0.45rem 0.55rem;
+    text-decoration: none;
+    font-size: 0.92rem;
+    line-height: 1.35;
+    border: 2px solid transparent;
+  }
+
+  .side-list a:hover {
+    background: var(--panel-2);
+  }
+
+  .side-list a[aria-current='page'] {
+    border-color: var(--line);
+    background: var(--accent-soft);
+  }
+
+  .side-list .lbl {
+    display: block;
+    font-size: 1.05rem;
+    color: var(--accent-ink);
+  }
+
+  .side-list .lbl[data-p]::after {
+    content: ' · ' attr(data-p) '%';
+    color: var(--muted);
+  }
+
+  .side-list .is-read .lbl::after {
+    content: ' ✓';
+    color: var(--ok);
+  }
+
+  .article {
+    min-width: 0;
+    width: 100%;
+    max-width: var(--read);
+    margin-inline: auto;
+  }
+
+  .head {
+    margin-bottom: 1.5rem;
+  }
+
+  .crumbs {
+    font-size: 1.15rem;
+    margin-bottom: 1rem;
+    color: var(--muted);
+  }
+  .crumbs a {
+    color: var(--accent-2);
+  }
+
+  .head h1 {
+    font-size: clamp(1.9rem, 4vw, 2.7rem);
+    line-height: 1.12;
+    letter-spacing: -0.02em;
+    margin: 0.6rem 0 0.6rem;
+    text-wrap: balance;
+  }
+
+  .chips {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.4rem;
+  }
+  .draft-chip {
+    background: var(--accent-3);
+    color: var(--on-accent-3);
+  }
+  .sched-chip {
+    background: var(--accent-soft);
+    border-color: var(--accent-ink);
+    color: var(--accent-ink);
+  }
+  .sched-tag {
+    display: block;
+    margin-top: 0.15rem;
+    font-size: 1rem;
+    color: var(--accent-ink);
+  }
+  :global(.sched-lock) {
+    margin-top: 1.5rem;
+  }
+  .sched-lock-in {
+    display: grid;
+    justify-items: center;
+    text-align: center;
+    gap: 1rem;
+  }
+  .sched-stage {
+    width: 100%;
+    display: grid;
+    place-items: center;
+    border: 2px dashed color-mix(in srgb, var(--line) 45%, transparent);
+    background-color: var(--panel-2);
+    background-image: radial-gradient(var(--dot) 1px, transparent 1px);
+    background-size: 16px 16px;
+  }
+  .sched-hero-btn {
+    width: min(192px, 100%);
+    padding: 0;
+    border: 0;
+    background: transparent;
+    cursor: pointer;
+    touch-action: manipulation;
+  }
+  .sched-when {
+    margin: 0;
+    font-size: 1.25rem;
+    font-weight: 700;
+    color: var(--accent-ink);
+  }
+  .sched-timer {
+    display: inline-flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    align-items: center;
+    gap: 0.35rem;
+  }
+  .cd-cell {
+    display: grid;
+    justify-items: center;
+    min-width: 3.6rem;
+    padding: 0.4rem 0.5rem;
+    border: 2px solid var(--line);
+    background: var(--panel-2);
+    box-shadow: var(--shadow-sm);
+  }
+  .cd-num {
+    font-size: 1.55rem;
+    line-height: 1;
+    color: var(--fg);
+  }
+  .cd-lbl {
+    font-size: 0.75rem;
+    margin-top: 0.15rem;
+  }
+  .cd-sep {
+    font-size: 1.5rem;
+    color: var(--accent);
+    padding-bottom: 0.6rem;
+  }
+  .sched-done-msg {
+    margin: 0;
+    font-size: 1.15rem;
+    color: var(--ok);
+  }
+  .sched-done-msg[hidden] {
+    display: none;
+  }
+  .sched-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 0.6rem;
+    margin-top: 0.25rem;
+  }
+  @media (max-width: 480px) {
+    .sched-timer {
+      width: 100%;
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 0.45rem;
+    }
+    .cd-cell {
+      min-width: 0;
+      padding-inline: 0.15rem;
+    }
+    .cd-sep {
+      display: none;
+    }
+    .sched-actions .btn {
+      width: 100%;
+    }
+  }
+  .edit-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    text-decoration: none;
+    background: var(--accent-2-bg);
+    color: #fff;
+    border-color: var(--line);
+  }
+
+  .meta {
+    margin: 0;
+    font-size: 0.9rem;
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* «продолжить с N%» — плашка внизу экрана (над баром cookies, если он открыт) */
+  .resume {
+    position: fixed;
+    left: 50%;
+    bottom: calc(1rem + var(--bottom-space));
+    transform: translateX(-50%);
+    transition: bottom 0.24s ease;
+    z-index: 30;
+    max-width: calc(100vw - 1.5rem);
+    padding: 0.45rem 1rem;
+    font-family: var(--font-pixel);
+    font-weight: 700;
+    font-size: 1.25rem;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    color: #fff;
+    background: var(--accent-bg);
+    border: 2px solid var(--line);
+    box-shadow: var(--shadow);
+    cursor: pointer;
+  }
+  .resume[hidden] {
+    display: none;
+  }
+
+  .pager {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 0.75rem 1rem;
+    margin-top: 2.5rem;
+  }
+
+  .pager-link {
+    display: inline-flex;
+    gap: 0.45em;
+    padding: 0.35rem 0.9rem;
+    font-family: var(--font-pixel);
+    font-weight: 700;
+    font-size: 1.35rem;
+    white-space: nowrap;
+    border: 2px solid var(--line);
+    background: var(--panel);
+    box-shadow: var(--shadow-sm);
+    text-decoration: none;
+    transition:
+      transform var(--dur-instant) var(--ease-standard),
+      border-color var(--dur-instant) var(--ease-standard),
+      box-shadow var(--dur-instant) var(--ease-standard);
+  }
+  @media (hover: hover) {
+    .pager-link:hover {
+      transform: translate(-1px, -1px);
+      border-color: var(--accent);
+      box-shadow: var(--shadow-hover);
+    }
+  }
+  .pager-link:active {
+    transform: translate(1px, 1px);
+    box-shadow: none;
+  }
+  .pager-end {
+    align-self: center;
+    text-align: right;
+    color: var(--accent);
+  }
+
+  .toc-list {
+    list-style: none;
+    margin: 0;
+    padding: 0.75rem;
+    font-size: 0.88rem;
+    line-height: 1.35;
+  }
+  .toc li + li {
+    margin-top: 0.45rem;
+  }
+  .toc .d3 {
+    padding-left: 0.8rem;
+  }
+  .toc a {
+    text-decoration: none;
+    color: var(--muted);
+    display: block;
+    border-left: 2px solid transparent;
+    padding-left: 0.5rem;
+  }
+  .toc a:hover,
+  .toc a.active {
+    color: var(--fg);
+    border-left-color: var(--accent);
+  }
+
+  /* ---------- плавающий бар и шторки (планшеты и телефоны) ---------- */
+
+  .lbar,
+  .scrim {
+    display: none;
+  }
+
+  .lbar {
+    position: sticky;
+    top: calc(var(--header-h) + 2px);
+    z-index: 18;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    height: 3rem;
+    padding: 0 0.75rem;
+    background: color-mix(in srgb, var(--bg) 90%, transparent);
+    backdrop-filter: blur(8px);
+    border-bottom: 2px solid var(--line);
+  }
+
+  .lbar-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.4rem;
+    flex: none;
+    height: 2.5rem;
+    min-width: 2.5rem;
+    padding: 0 0.68rem;
+    font-family: var(--font-pixel);
+    font-weight: 700;
+    font-size: 1.15rem;
+    white-space: nowrap;
+    color: var(--fg);
+    background: var(--panel);
+    border: 2px solid var(--line);
+    box-shadow: var(--shadow-sm);
+    cursor: pointer;
+  }
+  .lbar-btn :global(svg) {
+    display: block;
+  }
+  .lbar-btn[aria-expanded='true'] {
+    background: var(--accent-soft);
+    border-color: var(--accent);
+  }
+  .lbar-lessons {
+    color: var(--accent-ink);
+  }
+
+  .lbar-now {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    font-size: 0.85rem;
+    color: var(--muted);
+    text-align: center;
+  }
+
+  .lbar-progress {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 3px;
+  }
+
+  .scrim {
+    position: fixed;
+    inset: 0;
+    z-index: 39;
+    background: var(--backdrop);
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+    transition:
+      opacity var(--dur-fast) var(--ease-exit),
+      visibility 0s var(--dur-fast);
+  }
+  .scrim.is-open {
+    opacity: 1;
+    visibility: visible;
+    pointer-events: auto;
+    transition:
+      opacity var(--dur-base) var(--ease-enter),
+      visibility 0s 0s;
+  }
+
+  :global(html.drawer-open) {
+    overflow: hidden;
+  }
+
+  @media (max-width: 1279px) {
+    .scrim {
+      display: block;
+    }
+    :global(html) {
+      scroll-padding-top: calc(var(--header-h) + 4rem);
+    }
+    .reader {
+      grid-template-columns: 236px minmax(0, 1fr);
+    }
+    .lbar {
+      display: flex;
+    }
+    .progress {
+      display: none;
+    }
+    /* на планшете список уроков и так виден слева, кнопку в баре убираем совсем */
+    .lbar-lessons {
+      display: none;
+    }
+    .lbar-now {
+      text-align: left;
+    }
+    .side {
+      top: calc(var(--header-h) + 3rem + 1.5rem);
+      max-height: calc(100dvh - 8.5rem);
+    }
+    .drawer-x {
+      width: 44px;
+      height: 44px;
+    }
+
+    /* правая шторка (разделы) — до 1279px */
+    .from-right {
+      position: fixed;
+      top: 0;
+      bottom: 0;
+      left: auto;
+      right: 0;
+      z-index: 40;
+      width: min(88vw, 360px);
+      max-height: none;
+      overflow: auto;
+      overscroll-behavior: contain;
+      padding: 0.75rem;
+      background: var(--bg);
+      border-left: 2px solid var(--line);
+      transform: translateX(102%);
+      visibility: hidden;
+      transition:
+        transform var(--dur-fast) var(--ease-exit),
+        visibility 0s var(--dur-fast);
+    }
+    .from-right.open {
+      transform: translateX(0);
+      visibility: visible;
+      transition:
+        transform var(--dur-base) var(--ease-enter),
+        visibility 0s 0s;
+    }
+    .from-right .box-head {
+      position: sticky;
+      top: -0.75rem;
+      z-index: 1;
+    }
+    .from-right .drawer-x {
+      display: grid;
+    }
+    .toc-list {
+      font-size: 1rem;
+    }
+    .toc li + li {
+      margin-top: 0.7rem;
+    }
+  }
+
+  @media (max-width: 1023px) {
+    :global(html) {
+      scroll-padding-top: 4.25rem;
+    }
+    .reader {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 1.5rem;
+      margin-top: 1.25rem;
+    }
+    /* на телефоне шапка сайта уезжает, а бар урока остаётся сверху */
+    :global(body:has(.lbar) .top) {
+      position: static;
+    }
+    .lbar {
+      top: 0;
+      height: 3.35rem;
+      padding: 0 0.5rem;
+    }
+    .lbar-btn {
+      height: 2.75rem;
+      min-width: 2.75rem;
+      padding: 0 0.72rem;
+    }
+    .lbar-lessons {
+      display: inline-flex;
+      visibility: visible;
+    }
+    .lbar-now {
+      text-align: center;
+    }
+    /* левая шторка (уроки) — только на телефоне */
+    .from-left {
+      position: fixed;
+      top: 0;
+      bottom: 0;
+      left: 0;
+      z-index: 40;
+      width: min(88vw, 360px);
+      max-height: none;
+      overflow: auto;
+      overscroll-behavior: contain;
+      padding: 0.75rem;
+      background: var(--bg);
+      border-right: 2px solid var(--line);
+      transform: translateX(-102%);
+      visibility: hidden;
+      transition:
+        transform var(--dur-fast) var(--ease-exit),
+        visibility 0s var(--dur-fast);
+    }
+    .from-left.open {
+      transform: translateX(0);
+      visibility: visible;
+      transition:
+        transform var(--dur-base) var(--ease-enter),
+        visibility 0s 0s;
+    }
+    .from-left .box-head {
+      position: sticky;
+      top: -0.75rem;
+      z-index: 1;
+    }
+    .from-left .drawer-x {
+      display: grid;
+    }
+    .side-list a {
+      font-size: 1rem;
+      min-height: 44px;
+      padding-block: 0.55rem;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+    }
+    .toc a {
+      min-height: 44px;
+      display: flex;
+      align-items: center;
+      padding-block: 0.35rem;
+    }
+    .article {
+      margin-inline: auto;
+      width: 100%;
+    }
+  }
+
+  @media (max-width: 640px) {
+    .head {
+      margin-bottom: 1.25rem;
+    }
+    .crumbs {
+      font-size: 1.1rem;
+      line-height: 1.4;
+      margin-bottom: 0.75rem;
+    }
+    .crumbs span {
+      display: none;
+    }
+    .head h1 {
+      font-size: clamp(1.6rem, 7.3vw, 2rem);
+      line-height: 1.16;
+    }
+    .pager {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 0.6rem;
+      margin-top: 2rem;
+    }
+    .pager-spacer {
+      display: none;
+    }
+    .pager-link {
+      width: 100%;
+      min-height: 52px;
+      padding: 0.7rem 1rem;
+      justify-content: space-between;
+      align-items: center;
+      white-space: normal;
+    }
+    .pager-link.next {
+      order: -1;
+      background: var(--accent-bg);
+      color: var(--on-accent);
+      border-color: var(--line);
+    }
+    .pager-end {
+      text-align: center;
+      padding: 0.65rem;
+      border: 2px dashed var(--line);
+      background: var(--panel-2);
+    }
+  }
+
+  @media (max-width: 480px) {
+    .reader.wrap {
+      width: calc(100% - var(--gutter) * 2);
+    }
+  }
+
+  @media (max-width: 380px) {
+    .lbar-toc-text {
+      display: none;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .drawer,
+    .drawer.open {
+      transition: none;
+    }
+    .scrim,
+    .scrim.is-open {
+      transition:
+        opacity 90ms linear,
+        visibility 0s 90ms;
+    }
+    .scrim.is-open {
+      transition:
+        opacity 90ms linear,
+        visibility 0s 0s;
+    }
+    .pager-link:hover,
+    .pager-link:active,
+    .lt-row:hover,
+    .lt-row:active {
+      transform: none;
+    }
+  }
+
+  @media (max-width: 560px) {
+    .prose {
+      font-size: 1.06rem;
+    }
+  }
+
+  .lesson-tasks-win {
+    margin-top: 2.25rem;
+  }
+
+  .lt-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 0.75rem;
+    flex-wrap: wrap;
+    margin-bottom: 0.85rem;
+  }
+
+  .lt-title {
+    margin: 0;
+    font-family: var(--font-pixel);
+    font-size: 1.55rem;
+    line-height: 1.1;
+  }
+
+  .lt-sub {
+    margin: 0.2rem 0 0;
+    font-size: 0.88rem;
+  }
+
+  .lt-list {
+    display: grid;
+    gap: 0.45rem;
+  }
+
+  .lt-row {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 0.6rem;
+    padding: 0.55rem 0.75rem;
+    border: var(--border-default);
+    background: var(--panel-2);
+    text-decoration: none;
+    transition:
+      transform var(--dur-instant) var(--ease-standard),
+      border-color var(--dur-instant) var(--ease-standard);
+  }
+
+  @media (hover: hover) {
+    .lt-row:hover {
+      border-color: var(--accent-ink);
+      transform: translate(-1px, -1px);
+    }
+  }
+
+  .lt-row:active {
+    transform: translate(1px, 1px);
+  }
+
+  .lt-row.is-solved {
+    border-color: var(--ok);
+  }
+
+  .lt-diff {
+    font-size: 0.75rem;
+  }
+
+  .lt-diff.is-base {
+    border-color: var(--ok);
+    color: var(--ok);
+  }
+
+  .lt-diff.is-mid {
+    border-color: var(--accent-2);
+    color: var(--accent-2);
+  }
+
+  .lt-diff.is-olymp {
+    border-color: var(--accent-ink);
+    color: var(--accent-ink);
+  }
+
+  .lt-row-title {
+    font-size: 0.92rem;
+    line-height: 1.3;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+
+  .lt-arrow {
+    font-size: 0.9rem;
+    color: var(--muted);
+  }
+
+  .lt-row.is-solved .lt-arrow {
+    color: var(--ok);
+    font-weight: 700;
+  }
+
+  .lt-foot {
+    margin-top: 0.9rem;
+  }
+
+  .lesson-report-row {
+    margin-top: 0.55rem;
+    display: flex;
+    justify-content: flex-end;
+  }
+
+  .lesson-report-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    padding: 0.25rem 0.45rem;
+    border: 0;
+    background: none;
+    font-size: 0.82rem;
+    cursor: pointer;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+
+  .lesson-report-btn:hover {
+    color: var(--fg);
+  }
+
+  @media (pointer: coarse) {
+    .lesson-report-btn {
+      min-height: 40px;
+      padding: 0.45rem 0.6rem;
+    }
+    .pager-link {
+      min-height: 44px;
+      align-items: center;
+    }
+  }
+</style>

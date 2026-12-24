@@ -1,0 +1,4114 @@
+---
+import SigmaMascot from './SigmaMascot.astro';
+import Window from './Window.astro';
+import PixelIcon from './PixelIcon.astro';
+import {
+  DIFFICULTY_LABEL,
+  TASK_BANK,
+  TASK_TOPICS,
+  TOPIC_MAP,
+  pickDailyTask,
+  type TaskDifficulty,
+} from '../lib/task-bank';
+import { MICRO_SKILLS, getTaskMicroSkills } from '../lib/micro-skills';
+import type { TaskProgressEntry } from '../lib/user-auth';
+
+const skillLabels = Object.fromEntries(MICRO_SKILLS.map((s) => [s.id, s.shortTitle]));
+const dailyPick = pickDailyTask();
+const topicMeta = Object.fromEntries(
+  TASK_TOPICS.map((topic) => {
+    const sample = TASK_BANK.find((t) => t.topic === topic.id && t.lesson)?.lesson;
+    return [
+      topic.id,
+      {
+        title: topic.shortTitle,
+        courseUrl: sample ? `/courses/${sample.course}/${sample.slug}` : `/tasks?topic=${topic.id}`,
+      },
+    ];
+  }),
+);
+
+interface Props {
+  initialTasks: Record<string, TaskProgressEntry>;
+  isLoggedIn: boolean;
+  compact?: boolean;
+  panelId?: string;
+}
+
+const { initialTasks = {}, isLoggedIn, compact = false, panelId = 'main-tb' } = Astro.props;
+
+const PAGE_SIZE = 12;
+const solvedCount = TASK_BANK.filter((t) => initialTasks[t.id]?.solved).length;
+const totalCount = TASK_BANK.length;
+const unsolvedCount = totalCount - solvedCount;
+const initialShown = Math.min(PAGE_SIZE, unsolvedCount);
+const initialRemaining = Math.max(0, unsolvedCount - initialShown);
+const initialVisibleIds = new Set(
+  TASK_BANK.filter((t) => !initialTasks[t.id]?.solved)
+    .slice(0, PAGE_SIZE)
+    .map((t) => t.id),
+);
+const LETTERS = ['A', 'B', 'C', 'D', 'E', 'F'];
+
+interface DropdownOption {
+  id: string;
+  label: string;
+  count?: string;
+}
+
+const topicOptions: DropdownOption[] = [
+  { id: 'all', label: 'Все темы' },
+  ...TASK_TOPICS.map((topic) => {
+    const topicTasks = TASK_BANK.filter((t) => t.topic === topic.id);
+    const topicSolved = topicTasks.filter((t) => initialTasks[t.id]?.solved).length;
+    return {
+      id: topic.id,
+      label: topic.shortTitle,
+      count: `${topicSolved}/${topicTasks.length}`,
+    };
+  }),
+];
+
+const diffOptions: DropdownOption[] = [
+  { id: 'all', label: 'Любой уровень' },
+  { id: 'base', label: 'База' },
+  { id: 'mid', label: 'Средний' },
+  { id: 'olymp', label: 'Олимпиадный' },
+];
+
+const statusOptions: DropdownOption[] = [
+  { id: 'unsolved', label: 'Нерешённые' },
+  { id: 'all', label: 'Все задачи' },
+  { id: 'solved', label: 'Решённые' },
+  { id: 'bookmarked', label: 'В избранном' },
+  { id: 'errors', label: 'С ошибками' },
+];
+
+const dropdownConfigs = [
+  {
+    key: 'topic',
+    ariaLabel: 'Выбор раздела',
+    options: topicOptions,
+  },
+  {
+    key: 'diff',
+    ariaLabel: 'Фильтр по сложности',
+    options: diffOptions,
+  },
+  {
+    key: 'status',
+    ariaLabel: 'Фильтр по статусу решения',
+    options: statusOptions,
+  },
+] as const;
+---
+
+<div
+  class:list={['tb-root', { 'is-compact': compact }]}
+  id={panelId}
+  data-tb-panel
+  data-logged-in={isLoggedIn ? '1' : '0'}
+  data-page-size={String(PAGE_SIZE)}
+  data-initial-tasks={JSON.stringify(initialTasks)}
+  data-skill-labels={JSON.stringify(skillLabels)}
+  data-daily-task={dailyPick.task.id}
+  data-daily-date={dailyPick.dateIso}
+  data-topic-meta={JSON.stringify(topicMeta)}
+>
+  <section class="surface tb-win" aria-label="Банк задач">
+    <div class="tb-top">
+      <div class="tb-top-stat">
+        <span class="mono">
+          Решено <strong data-tb-solved>{solvedCount}</strong> / {totalCount}
+        </span>
+        <progress
+          class="tb-prog"
+          data-tb-total-prog
+          value={solvedCount}
+          max={totalCount}
+          aria-label="Решено задач из банка"
+        ></progress>
+      </div>
+
+      <div class="tb-top-actions">
+        <button type="button" class="btn btn-xs tb-test-launch-btn" data-tb-test-open>
+          <PixelIcon name="bolt" size={14} />
+          <span class="tb-act-full">Индивидуальный тест</span>
+          <span class="tb-act-short">Тест</span>
+        </button>
+        <button type="button" class="btn btn-xs tb-daily-btn" data-tb-daily>
+          <PixelIcon name="calendar" size={14} />
+          <span>Задача дня</span>
+        </button>
+        <button type="button" class="btn btn-xs" data-tb-random>
+          <span class="tb-act-full">Случайная задача</span>
+          <span class="tb-act-short">Случайная</span>
+        </button>
+        {compact && (
+          <a href="/tasks" class="btn btn-xs">
+            Отдельная страница →
+          </a>
+        )}
+      </div>
+    </div>
+
+    <section class="tb-test-setup" data-tb-test-setup hidden aria-label="Настройка индивидуального теста">
+      <div class="tb-test-setup-head">
+        <div>
+          <h3 class="tb-test-h">Индивидуальный тест</h3>
+          <p class="tb-test-sub muted">
+            Подберём задачи под ваш уровень с упором на сложные темы.
+          </p>
+        </div>
+        <span class="chip mono tb-detected-lvl" data-tb-detected-lvl></span>
+      </div>
+
+      <div class="tb-test-options">
+        <div class="tb-test-opt-group">
+          <span class="mono muted tb-test-lbl">Уровень подготовки</span>
+          <div class="tb-test-pills" role="group" aria-label="Уровень сложности">
+            <button type="button" class="btn btn-xs is-active" data-tb-test-lvl="auto" aria-pressed="true">Авто</button>
+            <button type="button" class="btn btn-xs" data-tb-test-lvl="base" aria-pressed="false">Базовый</button>
+            <button type="button" class="btn btn-xs" data-tb-test-lvl="mid" aria-pressed="false">Средний</button>
+            <button type="button" class="btn btn-xs" data-tb-test-lvl="olymp" aria-pressed="false">Олимпиадный</button>
+          </div>
+        </div>
+
+        <div class="tb-test-opt-group">
+          <span class="mono muted tb-test-lbl">Длина теста</span>
+          <div class="tb-test-pills" role="group" aria-label="Количество задач">
+            <button type="button" class="btn btn-xs" data-tb-test-len="5" aria-pressed="false">5 задач</button>
+            <button type="button" class="btn btn-xs" data-tb-test-len="10" aria-pressed="false">10 задач</button>
+            <button type="button" class="btn btn-xs is-active" data-tb-test-len="12" aria-pressed="true">12 задач</button>
+            <button type="button" class="btn btn-xs" data-tb-test-len="15" aria-pressed="false">15 задач</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="tb-test-weak-block">
+        <span class="mono muted tb-test-lbl">Приоритетные темы сейчас</span>
+        <div class="tb-weak-topics" data-tb-weak-topics></div>
+      </div>
+
+      <div class="tb-test-setup-foot">
+        <button type="button" class="btn btn-xs tb-test-start-btn" data-tb-test-start>
+          Начать тест →
+        </button>
+        <button type="button" class="tb-reset-filters" data-tb-test-cancel>
+          Отмена
+        </button>
+      </div>
+    </section>
+
+    <div class="tb-test-hud" data-tb-test-hud hidden>
+      <div class="tb-test-hud-top">
+        <span class="mono tb-test-counter">
+          ⚡ Индивидуальный тест · Вопрос <strong data-tb-test-pos>1</strong> из <strong data-tb-test-total>12</strong>
+        </span>
+        <div class="tb-test-hud-actions">
+          <button type="button" class="btn btn-xs" data-tb-test-finish>Завершить тест</button>
+          <button type="button" class="tb-reset-filters" data-tb-test-abort>Выйти</button>
+        </div>
+      </div>
+      <div class="tb-test-dots" data-tb-test-dots aria-label="Навигация по вопросам теста"></div>
+    </div>
+
+    <div class="tb-filters" data-tb-filters aria-label="Фильтры банка задач">
+      <div class="tb-controls-bar">
+        <div class="tb-controls-left">
+          <div class="tb-selects" id={`${panelId}-selects`}>
+            {dropdownConfigs.map((dd) => {
+              const btnId = `${panelId}-dd-${dd.key}-btn`;
+              const listId = `${panelId}-dd-${dd.key}-list`;
+              const firstOpt = dd.options[0];
+              return (
+                <div
+                  class:list={['tb-dd', `is-${dd.key}`]}
+                  data-tb-dd={dd.key}
+                  data-value={firstOpt.id}
+                >
+                  <button
+                    type="button"
+                    class="tb-dd-trigger"
+                    id={btnId}
+                    data-tb-dd-btn
+                    aria-haspopup="listbox"
+                    aria-expanded="false"
+                    aria-controls={listId}
+                    aria-label={dd.ariaLabel}
+                  >
+                    <span class="tb-dd-val">
+                      <span class="tb-dd-label" data-tb-dd-label>{firstOpt.label}</span>
+                      {dd.key === 'topic' && (
+                        <span class="tb-dd-cnt mono" data-tb-dd-cnt hidden={!firstOpt.count}>
+                          {firstOpt.count || ''}
+                        </span>
+                      )}
+                    </span>
+                    <span class="tb-dd-caret mono" aria-hidden="true">▾</span>
+                  </button>
+                  <ul
+                    class="tb-dd-menu"
+                    id={listId}
+                    data-tb-dd-menu
+                    role="listbox"
+                    aria-labelledby={btnId}
+                    tabindex="-1"
+                    hidden
+                  >
+                    {dd.options.map((opt, idx) => (
+                      <li
+                        class="tb-dd-opt"
+                        role="option"
+                        data-tb-dd-opt={opt.id}
+                        data-label={opt.label}
+                        tabindex="-1"
+                        aria-selected={idx === 0 ? 'true' : 'false'}
+                      >
+                        <span class="tb-dd-mark mono" aria-hidden="true">▸</span>
+                        <span class="tb-dd-opt-text">{opt.label}</span>
+                        {opt.count !== undefined && (
+                          <span class="tb-dd-opt-cnt mono" data-tb-topic-count={opt.id}>
+                            {opt.count}
+                          </span>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              );
+            })}
+          </div>
+
+          <div class="tb-search-row">
+            <div class="tb-search-wrap">
+              <input
+                type="search"
+                class="tb-search mono"
+                data-tb-search
+                placeholder="Поиск по темам и условиям…"
+                aria-label="Поиск по названию, условию и теме"
+                autocomplete="off"
+                spellcheck="false"
+              />
+            </div>
+            <button
+              type="button"
+              class="btn btn-xs tb-filter-toggle"
+              data-tb-filter-toggle
+              aria-expanded="false"
+              aria-controls={`${panelId}-selects`}
+            >
+              <PixelIcon name="filter" size={14} />
+              <span>Фильтры</span>
+              <span class="tb-filter-badge mono" data-tb-filter-badge hidden>0</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="tb-count-side">
+          <button type="button" class="tb-skill-pill" data-tb-skill-pill hidden>
+            Навык: <span data-tb-skill-pill-name></span> ×
+          </button>
+          <span class="mono muted tb-shown-lbl" data-tb-shown-label>
+            Показано: {initialShown} из {unsolvedCount}
+          </span>
+          <button type="button" class="tb-reset-filters" data-tb-clear-filters hidden>
+            Сбросить ×
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <div class="tb-list">
+      {TASK_BANK.map((task) => {
+        const st = initialTasks[task.id];
+        const isSolved = Boolean(st?.solved);
+        const isBookmarked = Boolean(st?.bookmarked);
+        const attempts = st?.attempts ?? 0;
+        const hasError = !isSolved && attempts > 0 && st?.lastOk === false;
+        const statusText = isSolved ? '✓ решена' : hasError ? '× ошибка' : attempts > 0 ? `попыток: ${attempts}` : 'не решено';
+        const searchText = `${task.title} ${task.prompt} ${TOPIC_MAP[task.topic].title} ${TOPIC_MAP[task.topic].shortTitle}`.toLowerCase();
+
+        return (
+          <article
+            class:list={[
+              'tb-card',
+              { 'is-solved': isSolved, 'is-err': hasError, 'is-bookmarked': isBookmarked },
+            ]}
+            hidden={!initialVisibleIds.has(task.id)}
+            data-tb-card
+            data-task-id={task.id}
+            data-topic={task.topic}
+            data-skills={getTaskMicroSkills(task.id).join(',')}
+            data-search-text={searchText}
+            data-diff={task.difficulty}
+            data-kind={task.kind}
+            data-correct={task.kind === 'choice' ? String(task.correct ?? 0) : undefined}
+            data-answer={task.kind === 'numeric' ? String(task.answer ?? 0) : undefined}
+            data-tolerance={task.kind === 'numeric' ? String(task.tolerance ?? 0.01) : undefined}
+            data-solved={isSolved ? '1' : '0'}
+            data-bookmarked={isBookmarked ? '1' : '0'}
+            data-has-error={hasError ? '1' : '0'}
+          >
+            <div class="tb-card-head">
+              <div class="tb-card-tags">
+                <span class="chip mono">{TOPIC_MAP[task.topic].shortTitle}</span>
+                {task.kind === 'code' && (
+                  <span class="chip mono tb-code-badge">
+                    Python{task.code?.packages?.length ? ` · ${task.code.packages.join(' + ')}` : ''}
+                  </span>
+                )}
+                <span class:list={['chip mono', `diff-${task.difficulty}`]}>
+                  {DIFFICULTY_LABEL[task.difficulty]}
+                </span>
+                <span class="chip mono tb-state-pill" data-tb-state-pill>
+                  {statusText}
+                </span>
+              </div>
+
+              <button
+                type="button"
+                class:list={['tb-bm-btn', { 'is-on': isBookmarked }]}
+                data-tb-bm
+                aria-pressed={isBookmarked ? 'true' : 'false'}
+                title={isBookmarked ? 'Убрать из избранного' : 'Добавить в избранное'}
+              >
+                <PixelIcon name="star" size={14} />
+                <span data-tb-bm-text>{isBookmarked ? 'в избранном' : 'сохранить'}</span>
+              </button>
+            </div>
+
+            <h3 class="tb-title">{task.title}</h3>
+            <p class="tb-prompt">{task.prompt}</p>
+
+            {task.kind === 'choice' && Array.isArray(task.options) ? (
+              <div class="tb-opts">
+                {task.options.map((opt, oIdx) => {
+                  const isChosenCorrect = isSolved && oIdx === (task.correct ?? 0);
+                  const isChosenWrong = !isSolved && hasError && st?.chosen === oIdx && oIdx !== (task.correct ?? 0);
+                  return (
+                    <button
+                      type="button"
+                      class:list={[
+                        'tb-opt',
+                        { 'is-correct': isChosenCorrect, 'is-wrong': isChosenWrong },
+                      ]}
+                      data-tb-opt={String(oIdx)}
+                    >
+                      <span class="tb-opt-key mono">{LETTERS[oIdx] ?? String(oIdx + 1)}</span>
+                      <span class="tb-opt-text">{opt}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            ) : task.kind === 'code' && task.code ? (
+              <div class="tb-code-wrap">
+                {Array.isArray(task.code.sampleCases) && task.code.sampleCases.length > 0 && (
+                  <div class="tb-code-samples">
+                    {task.code.sampleCases.map((sc) => (
+                      <div class="tb-code-sample">
+                        <span class="tb-code-sample-lbl mono muted">{sc.label}:</span>
+                        <code class="tb-code-sample-code mono">{sc.input} → {sc.expected}</code>
+                      </div>
+                    ))}
+                  </div>
+                )}
+                <div class="py-widget tb-py-widget" data-tb-py-widget>
+                  <div class="tb-code-editor-host" data-tb-code-host></div>
+                  <div class="py-actions">
+                    <button type="button" class="btn btn-xs py-run-btn" data-tb-code-run>
+                      ▶ Проверить код
+                    </button>
+                    <button type="button" class="btn btn-xs" data-tb-code-reset-ed>
+                      Сбросить код
+                    </button>
+                    <span class="py-kbd-hint mono muted">Ctrl+Enter для проверки</span>
+                    <span class="py-status mono muted" data-tb-code-status></span>
+                  </div>
+                  <div class="py-cases" data-tb-code-cases hidden></div>
+                  <div class="py-out-wrap" data-tb-code-out-wrap hidden>
+                    <div class="py-out-hdr mono muted">вывод (stdout)</div>
+                    <pre class="py-out mono" data-tb-code-out></pre>
+                  </div>
+                  <pre class="py-err mono" data-tb-code-err hidden></pre>
+                  <script
+                    type="application/json"
+                    data-tb-code-cfg
+                    set:html={JSON.stringify({
+                      packages: task.code.packages ?? [],
+                      starterCode: task.code.starterCode,
+                      setupCode: task.code.setupCode ?? '',
+                      testCode: task.code.testCode,
+                    }).replace(/<\/script/gi, '<\\/script')}
+                  />
+                </div>
+              </div>
+            ) : (
+              <form class="tb-num-form" data-tb-num-form>
+                <div class="tb-num-wrap">
+                  <input
+                    type="text"
+                    inputmode="decimal"
+                    class="tb-num-input mono"
+                    data-tb-num-input
+                    placeholder="Введите число"
+                    aria-label={`Ответ для задачи «${task.title}»`}
+                    value={st?.text ?? ''}
+                  />
+                  {task.unit && <span class="tb-unit mono muted">{task.unit}</span>}
+                </div>
+                <button type="submit" class="btn btn-xs tb-check-btn">
+                  Проверить
+                </button>
+              </form>
+            )}
+
+            <details class="tb-hint">
+              <summary class="mono muted">Подсказка</summary>
+              <p class="tb-hint-body">{task.hint}</p>
+            </details>
+
+            <div class="tb-feedback" data-tb-feedback hidden={!isSolved && !hasError}>
+              <p class:list={['tb-fb-status mono', { 'is-ok': isSolved, 'is-bad': hasError }]} data-tb-fb-status>
+                {isSolved
+                  ? 'Верно! Задача зачтена в прогресс.'
+                  : hasError
+                    ? 'Не совсем, попробуйте ещё раз или посмотрите подсказку.'
+                    : ''}
+              </p>
+              <p class="tb-expl" data-tb-expl hidden={!isSolved}>
+                {task.explanation}
+              </p>
+            </div>
+
+            <div class="tb-card-foot">
+              {task.lesson ? (
+                <a href={`/courses/${task.lesson.course}/${task.lesson.slug}`} class="tb-lesson-link mono">
+                  Повторить тему: {task.lesson.label} →
+                </a>
+              ) : (
+                <span class="tb-no-lesson mono muted">Практика по теме</span>
+              )}
+              <div class="tb-card-foot-actions">
+                <button type="button" class="tb-report-btn mono muted" data-tb-report>
+                  Опечатка?
+                </button>
+                <button
+                  type="button"
+                  class="tb-reset-btn mono muted"
+                  data-tb-reset
+                  hidden={!isSolved && attempts === 0}
+                >
+                  Сбросить
+                </button>
+              </div>
+            </div>
+          </article>
+        );
+      })}
+    </div>
+
+    <div class="tb-more-bar" data-tb-more-bar hidden={initialRemaining === 0}>
+      <button type="button" class="btn btn-xs" data-tb-more>
+        Показать ещё {Math.min(PAGE_SIZE, initialRemaining)}
+      </button>
+      <button type="button" class="tb-reset-filters" data-tb-show-all>
+        Показать все
+      </button>
+    </div>
+
+    <div class="tb-empty" data-tb-empty hidden={initialShown > 0}>
+      <div class="tb-empty-mascot"><SigmaMascot pose="grad" /></div>
+      <p class="tb-empty-text">Подходящих задач не нашлось. Попробуйте сбросить фильтры.</p>
+      <button type="button" class="btn btn-xs" data-tb-clear-empty>Показать все задачи</button>
+    </div>
+
+    <div class="tb-test-nav" data-tb-test-nav hidden>
+      <button type="button" class="btn btn-xs" data-tb-test-prev>← Назад</button>
+      <span class="mono muted tb-test-step-hint" data-tb-test-hint></span>
+      <div class="tb-test-nav-right">
+        <button type="button" class="btn btn-xs" data-tb-test-skip>Пропустить</button>
+        <button type="button" class="btn btn-xs tb-test-next-btn" data-tb-test-next>Следующая →</button>
+      </div>
+    </div>
+
+    <section class="tb-test-banner" data-tb-test-banner hidden aria-label="Результат теста">
+      <div class="tb-result-banner" data-tb-result-banner>
+        <div class="tb-result-art">
+          <SigmaMascot pose="great" />
+          <SigmaMascot pose="good" />
+          <SigmaMascot pose="bad" />
+        </div>
+        <div class="tb-result-info">
+          <h3 class="tb-result-title" data-tb-banner-title>Хорошо!</h3>
+          <p class="tb-test-sub muted" data-tb-banner-sub></p>
+          <div class="tb-result-metrics" data-tb-banner-metrics></div>
+          <div class="tb-test-setup-foot">
+            <button type="button" class="btn btn-xs tb-test-start-btn" data-tb-banner-details>
+              Перейти к итогам
+            </button>
+            <button type="button" class="btn btn-xs" data-tb-banner-exit>
+              Вернуться в банк задач
+            </button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="tb-test-summary" data-tb-test-summary hidden aria-label="Результаты индивидуального теста">
+      <div class="tb-summary-head">
+        <div>
+          <h3 class="tb-test-h">Итоги теста</h3>
+          <p class="tb-test-sub muted" data-tb-summary-sub></p>
+        </div>
+      </div>
+      <div class="tb-summary-kpis" data-tb-summary-kpis></div>
+      <div class="tb-summary-section">
+        <h4 class="tb-summary-h mono">Разбор по темам</h4>
+        <div class="tb-summary-topics" data-tb-summary-topics></div>
+      </div>
+      <div class="tb-summary-section" data-tb-summary-review-wrap>
+        <h4 class="tb-summary-h mono">Что стоит разобрать</h4>
+        <div class="tb-summary-review" data-tb-summary-review></div>
+      </div>
+      <div class="tb-test-setup-foot">
+        <button type="button" class="btn btn-xs tb-test-start-btn" data-tb-summary-retry>Пройти новый тест</button>
+        <button type="button" class="btn btn-xs" data-tb-summary-exit>Вернуться в банк задач</button>
+      </div>
+    </section>
+  </section>
+
+  <dialog class="tb-spotlight-dialog" data-tb-spotlight-dialog closedby="any">
+    <div class="win tb-spot-box">
+      <div class="win-bar">
+        <span class="win-title" data-tb-spot-title>Случайная задача</span>
+        <button
+          type="button"
+          class="tb-spot-close"
+          data-tb-spot-close
+          aria-label="Закрыть окно"
+          title="Закрыть"
+        >
+          <PixelIcon name="close" size={12} />
+        </button>
+      </div>
+      <div class="win-body tb-spot-body">
+        <div class="tb-spot-slot" data-tb-spot-slot></div>
+        <div class="tb-spot-foot">
+          <button type="button" class="btn btn-xs" data-tb-spot-next hidden>
+            Ещё случайную ↻
+          </button>
+          <button type="button" class="btn btn-xs" data-tb-spot-done>
+            Закрыть
+          </button>
+        </div>
+      </div>
+    </div>
+  </dialog>
+</div>
+
+<script is:inline>
+  (() => {
+    const STORAGE_KEY = 'sp_task_bank_v1';
+
+    const readLocalMap = () => {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (!raw) return {};
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed.tasks === 'object' && parsed.tasks) return parsed.tasks;
+      } catch {}
+      return {};
+    };
+
+    const writeLocalMap = (tasks) => {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify({ tasks }));
+      } catch {}
+    };
+
+    const mergeEntry = (srv, loc) => {
+      if (!srv) return loc ? { ...loc } : null;
+      if (!loc) return { ...srv };
+      const solved = Boolean(srv.solved || loc.solved);
+      const attempts = Math.max(srv.attempts || 0, loc.attempts || 0);
+      const bookmarked = Boolean(srv.bookmarked || loc.bookmarked);
+      const locNewer = Boolean(loc.updatedAt && (!srv.updatedAt || loc.updatedAt > srv.updatedAt));
+      const src = (loc.solved && !srv.solved) || (!(srv.solved && !loc.solved) && locNewer) ? loc : srv;
+      return {
+        attempts,
+        ...(solved ? { solved: true } : {}),
+        ...(typeof src.lastOk === 'boolean' ? { lastOk: src.lastOk } : {}),
+        ...(typeof src.chosen === 'number' ? { chosen: src.chosen } : {}),
+        ...(typeof src.text === 'string' ? { text: src.text } : {}),
+        ...(typeof src.code === 'string' ? { code: src.code } : {}),
+        ...(bookmarked ? { bookmarked: true } : {}),
+        ...(srv.solvedAt || loc.solvedAt ? { solvedAt: srv.solvedAt || loc.solvedAt } : {}),
+        ...(srv.updatedAt || loc.updatedAt ? { updatedAt: src.updatedAt || loc.updatedAt } : {}),
+      };
+    };
+
+    document.querySelectorAll('[data-tb-panel]').forEach((root) => {
+      if (!(root instanceof HTMLElement) || root.dataset.tbBound === '1') return;
+      root.dataset.tbBound = '1';
+
+      const PAGE_SIZE = Math.max(1, Number(root.dataset.pageSize || '12'));
+      const isLoggedIn = root.dataset.loggedIn === '1';
+      let stateMap = {};
+      try {
+        stateMap = JSON.parse(root.dataset.initialTasks || '{}') || {};
+      } catch {}
+
+      const localMap = readLocalMap();
+      const allIds = new Set([...Object.keys(stateMap), ...Object.keys(localMap)]);
+      allIds.forEach((id) => {
+        const merged = mergeEntry(stateMap[id], localMap[id]);
+        if (merged) stateMap[id] = merged;
+      });
+      writeLocalMap(stateMap);
+
+      const cards = Array.from(root.querySelectorAll('[data-tb-card]')).filter((n) => n instanceof HTMLElement);
+      const dropdowns = Array.from(root.querySelectorAll('[data-tb-dd]')).filter((n) => n instanceof HTMLElement);
+      const searchInput = root.querySelector('[data-tb-search]');
+      const VALID_TOPICS = new Set(
+        Array.from(root.querySelectorAll('[data-tb-dd="topic"] [data-tb-dd-opt]')).map(
+          (o) => o.getAttribute('data-tb-dd-opt') || 'all',
+        ),
+      );
+      const VALID_DIFFS = new Set(['all', 'base', 'mid', 'olymp']);
+      const VALID_STATUSES = new Set(['all', 'unsolved', 'solved', 'bookmarked', 'errors']);
+      let skillLabels = {};
+      try {
+        skillLabels = JSON.parse(root.dataset.skillLabels || '{}') || {};
+      } catch {}
+      const VALID_SKILLS = new Set(Object.keys(skillLabels));
+
+      const skillPill = root.querySelector('[data-tb-skill-pill]');
+      const skillPillName = root.querySelector('[data-tb-skill-pill-name]');
+      const shownLabel = root.querySelector('[data-tb-shown-label]');
+      const clearFiltersBtn = root.querySelector('[data-tb-clear-filters]');
+      const emptyBox = root.querySelector('[data-tb-empty]');
+      const clearEmptyBtn = root.querySelector('[data-tb-clear-empty]');
+      const randomBtn = root.querySelector('[data-tb-random]');
+      const dailyBtn = root.querySelector('[data-tb-daily]');
+      const filtersBar = root.querySelector('.tb-filters');
+      const filtersBox = root.querySelector('[data-tb-filters]') || filtersBar;
+      const filterToggleBtn = root.querySelector('[data-tb-filter-toggle]');
+      const filterBadgeEl = root.querySelector('[data-tb-filter-badge]');
+      const moreBar = root.querySelector('[data-tb-more-bar]');
+      const moreBtn = root.querySelector('[data-tb-more]');
+      const showAllBtn = root.querySelector('[data-tb-show-all]');
+
+      const testOpenBtn = root.querySelector('[data-tb-test-open]');
+      const testSetupBox = root.querySelector('[data-tb-test-setup]');
+      const detectedLvlEl = root.querySelector('[data-tb-detected-lvl]');
+      const weakTopicsBox = root.querySelector('[data-tb-weak-topics]');
+      const testStartBtn = root.querySelector('[data-tb-test-start]');
+      const testCancelBtn = root.querySelector('[data-tb-test-cancel]');
+      const testHud = root.querySelector('[data-tb-test-hud]');
+      const testPosEl = root.querySelector('[data-tb-test-pos]');
+      const testTotalEl = root.querySelector('[data-tb-test-total]');
+      const testDotsBox = root.querySelector('[data-tb-test-dots]');
+      const testFinishBtn = root.querySelector('[data-tb-test-finish]');
+      const testAbortBtn = root.querySelector('[data-tb-test-abort]');
+      const testNav = root.querySelector('[data-tb-test-nav]');
+      const testPrevBtn = root.querySelector('[data-tb-test-prev]');
+      const testHintEl = root.querySelector('[data-tb-test-hint]');
+      const testSkipBtn = root.querySelector('[data-tb-test-skip]');
+      const testNextBtn = root.querySelector('[data-tb-test-next]');
+      const testBannerBox = root.querySelector('[data-tb-test-banner]');
+      const bannerCardEl = root.querySelector('[data-tb-result-banner]');
+      const bannerTitleEl = root.querySelector('[data-tb-banner-title]');
+      const bannerSubEl = root.querySelector('[data-tb-banner-sub]');
+      const bannerMetricsEl = root.querySelector('[data-tb-banner-metrics]');
+      const bannerDetailsBtn = root.querySelector('[data-tb-banner-details]');
+      const bannerExitBtn = root.querySelector('[data-tb-banner-exit]');
+      const testSummaryBox = root.querySelector('[data-tb-test-summary]');
+      const summarySubEl = root.querySelector('[data-tb-summary-sub]');
+      const summaryKpisBox = root.querySelector('[data-tb-summary-kpis]');
+      const summaryTopicsBox = root.querySelector('[data-tb-summary-topics]');
+      const summaryReviewWrap = root.querySelector('[data-tb-summary-review-wrap]');
+      const summaryReviewBox = root.querySelector('[data-tb-summary-review]');
+      const summaryRetryBtn = root.querySelector('[data-tb-summary-retry]');
+      const summaryExitBtn = root.querySelector('[data-tb-summary-exit]');
+
+      const spotDlg = root.querySelector('[data-tb-spotlight-dialog]');
+      const spotTitleEl = root.querySelector('[data-tb-spot-title]');
+      const spotSlot = root.querySelector('[data-tb-spot-slot]');
+      const spotNextBtn = root.querySelector('[data-tb-spot-next]');
+      const spotCloseBtn = root.querySelector('[data-tb-spot-close]');
+      const spotDoneBtn = root.querySelector('[data-tb-spot-done]');
+
+      let topicMeta = {};
+      try {
+        topicMeta = JSON.parse(root.dataset.topicMeta || '{}') || {};
+      } catch {}
+      const dailyTaskId = root.dataset.dailyTask || '';
+
+      const DEFAULT_STATUS = 'unsolved';
+
+      let activeTopic = 'all';
+      let activeDiff = 'all';
+      let activeStatus = DEFAULT_STATUS;
+      let activeSkill = 'all';
+      let activeQuery = '';
+      let visibleLimit = PAGE_SIZE;
+      const keepVisibleOnce = new Set();
+      const retireTimers = new Map();
+
+      let testMode = 'idle'; // 'idle' | 'setup' | 'running' | 'banner' | 'summary'
+      let testLevelPref = 'auto'; // 'auto' | 'base' | 'mid' | 'olymp'
+      let testLengthPref = 12;
+      let testQueue = [];
+      let testIdx = 0;
+      let testStartedAt = 0;
+      let testElapsedSec = 0;
+      const testRecords = new Map();
+
+      const formatTestTime = (sec) => {
+        const s = Math.max(0, Math.round(sec));
+        const mm = String(Math.floor(s / 60)).padStart(2, '0');
+        const ss = String(s % 60).padStart(2, '0');
+        return `${mm}:${ss}`;
+      };
+
+      let modalCard = null;
+      let modalPlaceholder = null;
+      let modalKind = 'random';
+      let lastRandomId = '';
+
+      const cancelRetire = (taskId) => {
+        const timer = retireTimers.get(taskId);
+        if (!timer) return;
+        clearTimeout(timer.waitId);
+        clearTimeout(timer.leaveId);
+        retireTimers.delete(taskId);
+        timer.card.classList.remove('is-retiring', 'is-leaving');
+        timer.card.style.removeProperty('--tb-retire-ms');
+        timer.card.style.removeProperty('--tb-retire-bar');
+        timer.card.style.maxHeight = '';
+        timer.card.style.overflow = '';
+      };
+
+      const cancelAllRetires = () => {
+        Array.from(retireTimers.keys()).forEach((tid) => cancelRetire(tid));
+      };
+
+      const scheduleRetire = (card, taskId, delayMs = 3500, tone = 'ok') => {
+        if (card === modalCard || testMode !== 'idle') return;
+        if (cardMatches(card)) return;
+        cancelRetire(taskId);
+        card.style.setProperty('--tb-retire-ms', `${delayMs}ms`);
+        card.style.setProperty('--tb-retire-bar', tone === 'ok' ? 'var(--ok)' : 'var(--accent)');
+        card.classList.add('is-retiring');
+        const entry = { card, waitId: 0, leaveId: 0 };
+        entry.waitId = window.setTimeout(() => {
+          if (card === modalCard || testMode !== 'idle' || cardMatches(card)) {
+            cancelRetire(taskId);
+            return;
+          }
+          card.style.maxHeight = `${Math.ceil(card.getBoundingClientRect().height)}px`;
+          card.style.overflow = 'hidden';
+          void card.offsetHeight;
+          card.classList.add('is-leaving');
+          entry.leaveId = window.setTimeout(() => {
+            cancelRetire(taskId);
+            keepVisibleOnce.delete(taskId);
+            applyFilters();
+          }, 440);
+        }, delayMs);
+        retireTimers.set(taskId, entry);
+      };
+
+      const syncRetireAfterMutation = (card, taskId, matchedBefore, delayMs = 1400, tone = 'accent') => {
+        if (card === modalCard || testMode !== 'idle') {
+          cancelRetire(taskId);
+          return;
+        }
+        if (cardMatches(card)) {
+          cancelRetire(taskId);
+        } else if (matchedBefore) {
+          scheduleRetire(card, taskId, delayMs, tone);
+        }
+      };
+
+      const closeDropdown = (dd, restoreFocus = false) => {
+        if (!(dd instanceof HTMLElement)) return;
+        const btn = dd.querySelector('[data-tb-dd-btn]');
+        const menu = dd.querySelector('[data-tb-dd-menu]');
+        dd.classList.remove('is-open');
+        if (btn instanceof HTMLButtonElement) {
+          btn.setAttribute('aria-expanded', 'false');
+        }
+        if (menu instanceof HTMLElement) {
+          menu.hidden = true;
+          menu.classList.remove('is-up', 'is-right');
+          menu.querySelectorAll('.is-kb').forEach((el) => el.classList.remove('is-kb'));
+        }
+        if (restoreFocus && btn instanceof HTMLButtonElement) {
+          btn.focus({ preventScroll: true });
+        }
+      };
+
+      const closeAllDropdowns = (exceptDd = null) => {
+        dropdowns.forEach((dd) => {
+          if (dd !== exceptDd) closeDropdown(dd, false);
+        });
+      };
+
+      const positionMenu = (dd, menu) => {
+        menu.classList.remove('is-up', 'is-right');
+        const ddRect = dd.getBoundingClientRect();
+        const menuRect = menu.getBoundingClientRect();
+        const spaceBelow = window.innerHeight - ddRect.bottom - 10;
+        const spaceAbove = ddRect.top - 10;
+        if (menuRect.height > spaceBelow && spaceAbove > spaceBelow) {
+          menu.classList.add('is-up');
+        }
+        const newRect = menu.getBoundingClientRect();
+        if (newRect.right > window.innerWidth - 10) {
+          menu.classList.add('is-right');
+        }
+      };
+
+      const syncDropdownDom = (dd, val) => {
+        const opts = Array.from(dd.querySelectorAll('[data-tb-dd-opt]'));
+        const matched = opts.find((o) => o.getAttribute('data-tb-dd-opt') === val) || opts[0];
+        if (!matched) return;
+        const resolved = matched.getAttribute('data-tb-dd-opt') || 'all';
+        const defaultVal = dd.getAttribute('data-tb-dd') === 'status' ? DEFAULT_STATUS : 'all';
+        const labelText = matched.getAttribute('data-label') || matched.textContent || '';
+        dd.dataset.value = resolved;
+        dd.classList.toggle('is-filtered', resolved !== defaultVal);
+        const lbl = dd.querySelector('[data-tb-dd-label]');
+        if (lbl) lbl.textContent = labelText;
+        const cntEl = dd.querySelector('[data-tb-dd-cnt]');
+        if (cntEl instanceof HTMLElement) {
+          const optCnt = matched.querySelector('[data-tb-topic-count]');
+          const text = optCnt ? (optCnt.textContent || '').trim() : '';
+          cntEl.textContent = text;
+          cntEl.hidden = !text;
+        }
+        opts.forEach((o) => o.setAttribute('aria-selected', String(o === matched)));
+      };
+
+      const openDropdown = (dd) => {
+        closeAllDropdowns(dd);
+        const btn = dd.querySelector('[data-tb-dd-btn]');
+        const menu = dd.querySelector('[data-tb-dd-menu]');
+        if (!(btn instanceof HTMLButtonElement) || !(menu instanceof HTMLElement)) return;
+
+        dd.classList.add('is-open');
+        btn.setAttribute('aria-expanded', 'true');
+        menu.hidden = false;
+        positionMenu(dd, menu);
+
+        const opts = Array.from(menu.querySelectorAll('[data-tb-dd-opt]'));
+        const selectedOpt = opts.find((o) => o.getAttribute('aria-selected') === 'true') || opts[0];
+        opts.forEach((o) => o.classList.toggle('is-kb', o === selectedOpt));
+        if (selectedOpt instanceof HTMLElement) {
+          selectedOpt.focus({ preventScroll: true });
+        }
+      };
+
+      const selectDropdownValue = (dd, val, triggerFilters = true) => {
+        const key = dd.getAttribute('data-tb-dd');
+        if (key === 'topic') activeTopic = VALID_TOPICS.has(val) ? val : 'all';
+        else if (key === 'diff') activeDiff = VALID_DIFFS.has(val) ? val : 'all';
+        else if (key === 'status') activeStatus = VALID_STATUSES.has(val) ? val : DEFAULT_STATUS;
+
+        syncDropdownDom(dd, val);
+        if (triggerFilters) {
+          cancelAllRetires();
+          visibleLimit = PAGE_SIZE;
+          keepVisibleOnce.clear();
+          applyFilters();
+        }
+      };
+
+      const cardMatches = (card) => {
+        const okTopic = activeTopic === 'all' || card.dataset.topic === activeTopic;
+        const okDiff = activeDiff === 'all' || card.dataset.diff === activeDiff;
+
+        let okStatus = true;
+        const solved = card.dataset.solved === '1';
+        const bm = card.dataset.bookmarked === '1';
+        const hasErr = card.dataset.hasError === '1';
+        if (activeStatus === 'unsolved') okStatus = !solved;
+        else if (activeStatus === 'solved') okStatus = solved;
+        else if (activeStatus === 'bookmarked') okStatus = bm;
+        else if (activeStatus === 'errors') okStatus = hasErr;
+
+        const okSkill =
+          activeSkill === 'all' ||
+          (card.dataset.skills || '').split(',').includes(activeSkill);
+        const okSearch = !activeQuery || (card.dataset.searchText || '').includes(activeQuery);
+        return okTopic && okDiff && okStatus && okSkill && okSearch;
+      };
+
+      const syncCardDom = (card) => {
+        const id = card.dataset.taskId || '';
+        const st = stateMap[id];
+        const solved = Boolean(st?.solved);
+        const bookmarked = Boolean(st?.bookmarked);
+        const attempts = st?.attempts || 0;
+        const hasError = !solved && attempts > 0 && st?.lastOk === false;
+
+        card.dataset.solved = solved ? '1' : '0';
+        card.dataset.bookmarked = bookmarked ? '1' : '0';
+        card.dataset.hasError = hasError ? '1' : '0';
+        card.classList.toggle('is-solved', solved);
+        card.classList.toggle('is-err', hasError);
+        card.classList.toggle('is-bookmarked', bookmarked);
+
+        const pill = card.querySelector('[data-tb-state-pill]');
+        if (pill) {
+          pill.textContent = solved
+            ? '✓ решена'
+            : hasError
+              ? '× ошибка'
+              : attempts > 0
+                ? `попыток: ${attempts}`
+                : 'не решено';
+        }
+
+        const bmBtn = card.querySelector('[data-tb-bm]');
+        const bmText = card.querySelector('[data-tb-bm-text]');
+        if (bmBtn instanceof HTMLButtonElement) {
+          bmBtn.classList.toggle('is-on', bookmarked);
+          bmBtn.setAttribute('aria-pressed', bookmarked ? 'true' : 'false');
+          bmBtn.title = bookmarked ? 'Убрать из избранного' : 'Добавить в избранное';
+        }
+        if (bmText) {
+          bmText.textContent = bookmarked ? 'в избранном' : 'сохранить';
+        }
+
+        if (card.dataset.kind === 'choice') {
+          const correctIdx = Number(card.dataset.correct || '0');
+          card.querySelectorAll('[data-tb-opt]').forEach((optEl) => {
+            const idx = Number(optEl.getAttribute('data-tb-opt'));
+            optEl.classList.toggle('is-correct', solved && idx === correctIdx);
+            optEl.classList.toggle('is-wrong', !solved && hasError && st?.chosen === idx && idx !== correctIdx);
+          });
+        } else if (card.dataset.kind === 'numeric') {
+          const inp = card.querySelector('[data-tb-num-input]');
+          if (inp instanceof HTMLInputElement && document.activeElement !== inp) {
+            inp.value = typeof st?.text === 'string' ? st.text : '';
+          }
+        }
+
+        const fb = card.querySelector('[data-tb-feedback]');
+        const fbStatus = card.querySelector('[data-tb-fb-status]');
+        const expl = card.querySelector('[data-tb-expl]');
+        if (fb instanceof HTMLElement && fbStatus instanceof HTMLElement && expl instanceof HTMLElement) {
+          fb.hidden = !solved && !hasError && !(st?.lastOk === false);
+          fbStatus.classList.toggle('is-ok', solved);
+          fbStatus.classList.toggle('is-bad', !solved && (hasError || st?.lastOk === false));
+          if (solved) {
+            fbStatus.textContent = 'Верно! Задача зачтена в прогресс.';
+          } else if (hasError) {
+            fbStatus.textContent = 'Не совсем, попробуйте ещё раз или откройте подсказку.';
+          } else {
+            fbStatus.textContent = '';
+          }
+          expl.hidden = !solved;
+        }
+
+        const resetBtn = card.querySelector('[data-tb-reset]');
+        if (resetBtn instanceof HTMLElement) {
+          resetBtn.hidden = !solved && attempts === 0;
+        }
+      };
+
+      const updateCounters = () => {
+        const solvedTotal = cards.filter((c) => stateMap[c.dataset.taskId || '']?.solved).length;
+        root.querySelectorAll('[data-tb-solved]').forEach((el) => {
+          el.textContent = String(solvedTotal);
+        });
+        const totalProg = root.querySelector('[data-tb-total-prog]');
+        if (totalProg instanceof HTMLProgressElement) {
+          totalProg.value = solvedTotal;
+          totalProg.max = Math.max(1, cards.length);
+        }
+
+        const topicStats = new Map();
+        cards.forEach((c) => {
+          const tp = c.dataset.topic || '';
+          const cur = topicStats.get(tp) || { s: 0, t: 0 };
+          cur.t += 1;
+          if (stateMap[c.dataset.taskId || '']?.solved) cur.s += 1;
+          topicStats.set(tp, cur);
+        });
+        topicStats.forEach((val, tp) => {
+          root.querySelectorAll(`[data-tb-topic-count="${tp}"]`).forEach((badge) => {
+            badge.textContent = `${val.s}/${val.t}`;
+          });
+        });
+
+        const topicDd = root.querySelector('[data-tb-dd="topic"]');
+        if (topicDd instanceof HTMLElement) syncDropdownDom(topicDd, activeTopic);
+      };
+
+      const applyFilters = () => {
+        if (testMode !== 'idle') return;
+        dropdowns.forEach((dd) => {
+          const key = dd.getAttribute('data-tb-dd');
+          if (key === 'topic') syncDropdownDom(dd, activeTopic);
+          else if (key === 'diff') syncDropdownDom(dd, activeDiff);
+          else if (key === 'status') syncDropdownDom(dd, activeStatus);
+        });
+
+        let matchedCount = 0;
+        let shownCount = 0;
+        cards.forEach((card) => {
+          if (card === modalCard) {
+            card.hidden = false;
+            return;
+          }
+          const id = card.dataset.taskId || '';
+          const matches = cardMatches(card);
+          let visible = false;
+          if (matches) {
+            matchedCount += 1;
+            if (matchedCount <= visibleLimit || keepVisibleOnce.has(id)) {
+              visible = true;
+            }
+          } else if (keepVisibleOnce.has(id)) {
+            visible = true;
+          }
+          card.hidden = !visible;
+          if (visible) {
+            shownCount += 1;
+            if (card.dataset.kind === 'code') {
+              card.dispatchEvent(
+                new CustomEvent('sp:code-mount', {
+                  bubbles: true,
+                  detail: { savedCode: stateMap[id]?.code },
+                }),
+              );
+            }
+          }
+        });
+
+        if (shownLabel) {
+          if (matchedCount === 0 && shownCount === 0) {
+            shownLabel.textContent = 'Задач не найдено';
+          } else if (matchedCount === 0) {
+            shownLabel.textContent =
+              activeStatus === 'unsolved' || activeStatus === 'errors'
+                ? 'Последняя решена!'
+                : 'Убираем из списка…';
+          } else {
+            const displayShown = Math.min(shownCount, matchedCount, visibleLimit);
+            shownLabel.textContent = `Показано: ${displayShown} из ${matchedCount}`;
+          }
+        }
+
+        const remaining = Math.max(0, matchedCount - visibleLimit);
+        if (moreBar instanceof HTMLElement) {
+          moreBar.hidden = remaining === 0;
+        }
+        if (moreBtn instanceof HTMLButtonElement && remaining > 0) {
+          const nextChunk = Math.min(PAGE_SIZE, remaining);
+          moreBtn.textContent = `Показать ещё ${nextChunk}`;
+        }
+        if (showAllBtn instanceof HTMLButtonElement && remaining > 0) {
+          showAllBtn.textContent = 'Показать все';
+        }
+
+        if (skillPill instanceof HTMLElement) {
+          const hasSkill = activeSkill !== 'all' && VALID_SKILLS.has(activeSkill);
+          skillPill.hidden = !hasSkill;
+          if (skillPillName && hasSkill) {
+            skillPillName.textContent = skillLabels[activeSkill] || activeSkill;
+          }
+        }
+
+        const activeFilterCount =
+          (activeTopic !== 'all' ? 1 : 0) +
+          (activeDiff !== 'all' ? 1 : 0) +
+          (activeStatus !== DEFAULT_STATUS ? 1 : 0) +
+          (activeSkill !== 'all' ? 1 : 0);
+
+        if (filterBadgeEl instanceof HTMLElement) {
+          filterBadgeEl.hidden = activeFilterCount === 0;
+          filterBadgeEl.textContent = String(activeFilterCount);
+        }
+        if (filterToggleBtn instanceof HTMLElement) {
+          filterToggleBtn.classList.toggle('has-active', activeFilterCount > 0);
+        }
+
+        const hasFilters = activeFilterCount > 0 || activeQuery.length > 0;
+
+        if (clearFiltersBtn instanceof HTMLElement) {
+          clearFiltersBtn.hidden = !hasFilters;
+        }
+        if (emptyBox instanceof HTMLElement) {
+          emptyBox.hidden = shownCount > 0;
+        }
+      };
+
+      const persistTask = (taskId, entry, isReset = false) => {
+        if (isReset) {
+          stateMap[taskId] = {
+            attempts: entry.attempts || 0,
+            solved: false,
+            ...(entry.bookmarked ? { bookmarked: true } : {}),
+            updatedAt: entry.updatedAt,
+          };
+        } else {
+          stateMap[taskId] = entry;
+        }
+        writeLocalMap(stateMap);
+        updateCounters();
+        window.dispatchEvent(new CustomEvent('sp:tasks-changed', { detail: { tasks: stateMap } }));
+
+        if (isLoggedIn) {
+          fetch('/api/cabinet/progress', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            keepalive: true,
+            body: JSON.stringify({
+              tasks: {
+                [taskId]: isReset ? { ...entry, reset: true } : entry,
+              },
+            }),
+          }).catch(() => {});
+        }
+      };
+
+      const resetAllFilters = (forceAllStatus = false) => {
+        cancelAllRetires();
+        activeTopic = 'all';
+        activeDiff = 'all';
+        activeStatus = forceAllStatus ? 'all' : DEFAULT_STATUS;
+        activeSkill = 'all';
+        activeQuery = '';
+        visibleLimit = PAGE_SIZE;
+        if (searchInput instanceof HTMLInputElement) searchInput.value = '';
+        keepVisibleOnce.clear();
+        applyFilters();
+      };
+
+      if (skillPill instanceof HTMLButtonElement) {
+        skillPill.addEventListener('click', () => {
+          cancelAllRetires();
+          activeSkill = 'all';
+          visibleLimit = PAGE_SIZE;
+          try {
+            const url = new URL(location.href);
+            if (url.searchParams.has('skill')) {
+              url.searchParams.delete('skill');
+              history.replaceState(null, '', url.toString());
+            }
+          } catch {}
+          applyFilters();
+        });
+      }
+
+      // Bind custom pixel dropdowns
+      dropdowns.forEach((dd) => {
+        const btn = dd.querySelector('[data-tb-dd-btn]');
+        const menu = dd.querySelector('[data-tb-dd-menu]');
+        const opts = Array.from(dd.querySelectorAll('[data-tb-dd-opt]')).filter((n) => n instanceof HTMLElement);
+        if (!(btn instanceof HTMLButtonElement) || !(menu instanceof HTMLElement)) return;
+
+        btn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          if (dd.classList.contains('is-open')) closeDropdown(dd, false);
+          else openDropdown(dd);
+        });
+
+        btn.addEventListener('keydown', (e) => {
+          if (e.key === 'ArrowDown' || e.key === 'ArrowUp' || e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            if (!dd.classList.contains('is-open')) openDropdown(dd);
+          } else if (e.key === 'Escape') {
+            closeDropdown(dd, false);
+          }
+        });
+
+        menu.addEventListener('keydown', (e) => {
+          const curIdx = Math.max(0, opts.findIndex((o) => o === document.activeElement || o.classList.contains('is-kb')));
+          const moveKb = (nextIdx) => {
+            const wrapped = (nextIdx + opts.length) % opts.length;
+            opts.forEach((o, i) => o.classList.toggle('is-kb', i === wrapped));
+            opts[wrapped]?.focus({ preventScroll: true });
+          };
+
+          if (e.key === 'ArrowDown') {
+            e.preventDefault();
+            moveKb(curIdx + 1);
+          } else if (e.key === 'ArrowUp') {
+            e.preventDefault();
+            moveKb(curIdx - 1);
+          } else if (e.key === 'Home') {
+            e.preventDefault();
+            moveKb(0);
+          } else if (e.key === 'End') {
+            e.preventDefault();
+            moveKb(opts.length - 1);
+          } else if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            const picked = opts[curIdx]?.getAttribute('data-tb-dd-opt') || 'all';
+            selectDropdownValue(dd, picked, true);
+            closeDropdown(dd, true);
+          } else if (e.key === 'Escape') {
+            e.preventDefault();
+            closeDropdown(dd, true);
+          } else if (e.key === 'Tab') {
+            closeDropdown(dd, false);
+          }
+        });
+
+        opts.forEach((opt) => {
+          opt.addEventListener('pointerenter', () => {
+            opts.forEach((o) => o.classList.toggle('is-kb', o === opt));
+          });
+          opt.addEventListener('click', (e) => {
+            e.stopPropagation();
+            const val = opt.getAttribute('data-tb-dd-opt') || 'all';
+            selectDropdownValue(dd, val, true);
+            closeDropdown(dd, true);
+          });
+        });
+      });
+
+      document.addEventListener('pointerdown', (e) => {
+        if (e.target instanceof Node && dropdowns.some((dd) => dd.contains(e.target))) return;
+        closeAllDropdowns();
+      });
+
+      window.addEventListener('resize', () => closeAllDropdowns());
+
+      if (filterToggleBtn instanceof HTMLButtonElement && filtersBox instanceof HTMLElement) {
+        filterToggleBtn.addEventListener('click', () => {
+          const nextOpen = !filtersBox.classList.contains('is-open');
+          filtersBox.classList.toggle('is-open', nextOpen);
+          filterToggleBtn.setAttribute('aria-expanded', nextOpen ? 'true' : 'false');
+        });
+      }
+
+      if (searchInput instanceof HTMLInputElement) {
+        searchInput.addEventListener('input', () => {
+          cancelAllRetires();
+          activeQuery = searchInput.value.trim().toLowerCase();
+          visibleLimit = PAGE_SIZE;
+          keepVisibleOnce.clear();
+          applyFilters();
+        });
+      }
+
+      if (moreBtn) {
+        moreBtn.addEventListener('click', () => {
+          visibleLimit += PAGE_SIZE;
+          applyFilters();
+        });
+      }
+
+      if (showAllBtn) {
+        showAllBtn.addEventListener('click', () => {
+          visibleLimit = cards.length;
+          applyFilters();
+        });
+      }
+
+      if (clearFiltersBtn) clearFiltersBtn.addEventListener('click', () => resetAllFilters(false));
+      if (clearEmptyBtn) {
+        clearEmptyBtn.addEventListener('click', () => {
+          const onlyDefaultUnsolved =
+            activeTopic === 'all' &&
+            activeDiff === 'all' &&
+            activeSkill === 'all' &&
+            activeStatus === DEFAULT_STATUS &&
+            activeQuery.length === 0;
+          resetAllFilters(onlyDefaultUnsolved);
+        });
+      }
+
+      const applyTestCardLock = (card) => {
+        if (!(card instanceof HTMLElement)) return;
+        const id = card.dataset.taskId || '';
+        const rec = testRecords.get(id);
+        const answered = Boolean(rec?.answered);
+
+        card.classList.toggle('is-test-locked', answered);
+        card.classList.toggle('is-solved', Boolean(answered && rec?.ok));
+        card.classList.toggle('is-err', Boolean(answered && !rec?.ok));
+
+        const pill = card.querySelector('[data-tb-state-pill]');
+        if (pill) {
+          pill.textContent = answered ? (rec?.ok ? '✓ верно' : '× ошибка') : 'вопрос теста';
+        }
+
+        if (card.dataset.kind === 'choice') {
+          card.querySelectorAll('[data-tb-opt]').forEach((optEl) => {
+            if (optEl instanceof HTMLButtonElement) optEl.disabled = answered;
+            const idx = Number(optEl.getAttribute('data-tb-opt'));
+            optEl.classList.toggle('is-correct', Boolean(answered && rec?.ok && rec.chosen === idx));
+            optEl.classList.toggle('is-wrong', Boolean(answered && !rec?.ok && rec.chosen === idx));
+          });
+        } else if (card.dataset.kind === 'numeric') {
+          const inp = card.querySelector('[data-tb-num-input]');
+          const checkBtn = card.querySelector('.tb-check-btn');
+          if (inp instanceof HTMLInputElement) {
+            inp.disabled = answered;
+            inp.value = answered ? (rec?.text || '') : '';
+          }
+          if (checkBtn instanceof HTMLButtonElement) checkBtn.disabled = answered;
+        }
+
+        const fb = card.querySelector('[data-tb-feedback]');
+        const fbStatus = card.querySelector('[data-tb-fb-status]');
+        const expl = card.querySelector('[data-tb-expl]');
+        if (fb instanceof HTMLElement && fbStatus instanceof HTMLElement && expl instanceof HTMLElement) {
+          fb.hidden = !answered;
+          expl.hidden = true;
+          fbStatus.classList.toggle('is-ok', Boolean(answered && rec?.ok));
+          fbStatus.classList.toggle('is-bad', Boolean(answered && !rec?.ok));
+          fbStatus.textContent = !answered
+            ? ''
+            : rec?.ok
+              ? 'Верно! Ответ засчитан.'
+              : 'Неверно. Ответ зафиксирован — разбор будет в итогах теста.';
+        }
+      };
+
+      const unlockAllTestCards = () => {
+        testQueue.forEach((c) => {
+          c.classList.remove('is-test-locked');
+          c.querySelectorAll('[data-tb-opt], [data-tb-num-input], .tb-check-btn').forEach((el) => {
+            if ('disabled' in el) el.disabled = false;
+          });
+          syncCardDom(c);
+        });
+      };
+
+      const syncTestChrome = () => {
+        if (testMode !== 'running' || !testQueue.length) return;
+        const activeCard = testQueue[testIdx];
+        const activeId = activeCard?.dataset.taskId || '';
+        const activeRec = testRecords.get(activeId);
+
+        if (testPosEl) testPosEl.textContent = String(testIdx + 1);
+        if (testTotalEl) testTotalEl.textContent = String(testQueue.length);
+
+        if (testDotsBox instanceof HTMLElement) {
+          testDotsBox.replaceChildren();
+          testQueue.forEach((c, idx) => {
+            const id = c.dataset.taskId || '';
+            const rec = testRecords.get(id);
+            const dot = document.createElement('button');
+            dot.type = 'button';
+            dot.className = 'tb-test-dot mono';
+            if (idx === testIdx) dot.classList.add('is-cur');
+            if (rec?.answered && rec.ok) dot.classList.add('is-ok');
+            else if (rec?.answered && !rec.ok) dot.classList.add('is-wrong');
+            else if (rec?.skipped) dot.classList.add('is-skip');
+            dot.textContent = String(idx + 1);
+            dot.setAttribute('aria-label', `Вопрос ${idx + 1}`);
+            dot.addEventListener('click', () => {
+              testIdx = idx;
+              renderTestStage();
+            });
+            testDotsBox.appendChild(dot);
+          });
+        }
+
+        if (testPrevBtn instanceof HTMLButtonElement) {
+          testPrevBtn.disabled = testIdx === 0;
+        }
+        if (testSkipBtn instanceof HTMLElement) {
+          testSkipBtn.hidden = Boolean(activeRec?.answered);
+        }
+        if (testNextBtn instanceof HTMLButtonElement) {
+          const isLast = testIdx === testQueue.length - 1;
+          testNextBtn.textContent = isLast ? 'К результатам →' : 'Следующая →';
+          testNextBtn.classList.toggle('is-ready', Boolean(activeRec?.answered));
+        }
+        if (testHintEl) {
+          if (activeRec?.answered) {
+            testHintEl.textContent = activeRec.ok ? 'Верно!' : 'Ответ зафиксирован — идём дальше';
+          } else {
+            testHintEl.textContent = 'Одна попытка — выберите ответ или пропустите';
+          }
+        }
+      };
+
+      const renderTestStage = () => {
+        const isIdle = testMode === 'idle';
+        root.classList.toggle('is-test-running', testMode === 'running');
+        if (filtersBar instanceof HTMLElement) {
+          filtersBar.hidden = !isIdle;
+          filtersBar.style.display = isIdle ? '' : 'none';
+        }
+        if (testSetupBox instanceof HTMLElement) testSetupBox.hidden = testMode !== 'setup';
+        if (testHud instanceof HTMLElement) testHud.hidden = testMode !== 'running';
+        if (testNav instanceof HTMLElement) testNav.hidden = testMode !== 'running';
+        if (testBannerBox instanceof HTMLElement) testBannerBox.hidden = testMode !== 'banner';
+        if (testSummaryBox instanceof HTMLElement) testSummaryBox.hidden = testMode !== 'summary';
+        if (testOpenBtn instanceof HTMLElement) {
+          testOpenBtn.classList.toggle('is-active', !isIdle);
+        }
+
+        if (isIdle) {
+          applyFilters();
+          return;
+        }
+
+        if (moreBar instanceof HTMLElement) moreBar.hidden = true;
+        if (emptyBox instanceof HTMLElement) emptyBox.hidden = true;
+
+        if (testMode === 'running') {
+          const current = testQueue[testIdx];
+          cards.forEach((c) => {
+            c.hidden = c !== current && c !== modalCard;
+          });
+          if (current) applyTestCardLock(current);
+          syncTestChrome();
+        } else {
+          cards.forEach((c) => {
+            c.hidden = c !== modalCard;
+          });
+        }
+      };
+
+      const restoreSpotlight = () => {
+        if (!modalCard) return;
+        if (modalPlaceholder && modalPlaceholder.parentNode) {
+          modalPlaceholder.parentNode.insertBefore(modalCard, modalPlaceholder);
+          modalPlaceholder.parentNode.removeChild(modalPlaceholder);
+        }
+        modalCard = null;
+        modalPlaceholder = null;
+        renderTestStage();
+      };
+
+      const openSpotlight = (card, kind = 'random') => {
+        if (!(card instanceof HTMLElement) || !(spotDlg instanceof HTMLDialogElement) || !spotSlot) return;
+        const tid = card.dataset.taskId || '';
+        cancelRetire(tid);
+        if (modalCard === card) {
+          if (!spotDlg.open) spotDlg.showModal();
+          return;
+        }
+        restoreSpotlight();
+        modalPlaceholder = document.createComment('tb-spot-placeholder');
+        if (card.parentNode) {
+          card.parentNode.insertBefore(modalPlaceholder, card);
+        }
+        spotSlot.appendChild(card);
+        card.hidden = false;
+        if (card.dataset.kind === 'code') {
+          card.dispatchEvent(
+            new CustomEvent('sp:code-mount', {
+              bubbles: true,
+              detail: { savedCode: stateMap[tid]?.code },
+            }),
+          );
+        }
+        modalCard = card;
+        modalKind = kind;
+        if (spotTitleEl) {
+          if (kind === 'daily') {
+            const dStr = root.dataset.dailyDate || '';
+            spotTitleEl.textContent = dStr ? `★ Задача дня · ${dStr}` : '★ Задача дня';
+          } else if (kind === 'review') {
+            spotTitleEl.textContent = 'Разбор задачи';
+          } else {
+            spotTitleEl.textContent = 'Случайная задача';
+          }
+        }
+        if (spotNextBtn instanceof HTMLElement) {
+          spotNextBtn.hidden = kind !== 'random';
+          spotNextBtn.style.display = kind === 'random' ? '' : 'none';
+        }
+        if (!spotDlg.open) {
+          spotDlg.showModal();
+        }
+      };
+
+      const pickRandomCard = () => {
+        const unsolvedOther = cards.filter(
+          (c) => c.dataset.solved !== '1' && c !== modalCard && c.dataset.taskId !== lastRandomId,
+        );
+        const unsolvedAny = cards.filter((c) => c.dataset.solved !== '1' && c !== modalCard);
+        const anyOther = cards.filter((c) => c !== modalCard && c.dataset.taskId !== lastRandomId);
+        const pool = unsolvedOther.length
+          ? unsolvedOther
+          : unsolvedAny.length
+            ? unsolvedAny
+            : anyOther.length
+              ? anyOther
+              : cards;
+        const pick = pool[Math.floor(Math.random() * pool.length)] || null;
+        if (pick?.dataset.taskId) lastRandomId = pick.dataset.taskId;
+        return pick;
+      };
+
+      const focusTask = (taskId) => {
+        const card = cards.find((c) => c.dataset.taskId === taskId);
+        if (!card) return;
+        if (testMode !== 'idle') {
+          unlockAllTestCards();
+          testMode = 'idle';
+        }
+        keepVisibleOnce.add(taskId);
+        renderTestStage();
+        card.classList.remove('is-focused-task');
+        void card.offsetWidth;
+        card.classList.add('is-focused-task');
+        card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      };
+
+      if (spotDlg instanceof HTMLDialogElement) {
+        spotDlg.addEventListener('close', () => {
+          restoreSpotlight();
+        });
+        spotDlg.addEventListener('keydown', (e) => {
+          if (e.key === 'Escape') {
+            e.preventDefault();
+            spotDlg.close();
+          }
+        });
+        spotDlg.addEventListener('click', (e) => {
+          if (e.target === spotDlg) spotDlg.close();
+        });
+      }
+      if (spotCloseBtn) {
+        spotCloseBtn.addEventListener('click', () => {
+          if (spotDlg instanceof HTMLDialogElement) spotDlg.close();
+        });
+      }
+      if (spotDoneBtn) {
+        spotDoneBtn.addEventListener('click', () => {
+          if (spotDlg instanceof HTMLDialogElement) spotDlg.close();
+        });
+      }
+      if (spotNextBtn) {
+        spotNextBtn.addEventListener('click', () => {
+          const next = pickRandomCard();
+          if (next) openSpotlight(next, 'random');
+        });
+      }
+
+      if (randomBtn) {
+        randomBtn.addEventListener('click', () => {
+          const pick = pickRandomCard();
+          if (pick) openSpotlight(pick, 'random');
+        });
+      }
+
+      if (dailyBtn) {
+        dailyBtn.addEventListener('click', () => {
+          const card = cards.find((c) => c.dataset.taskId === dailyTaskId) || cards[0];
+          if (card) openSpotlight(card, 'daily');
+        });
+      }
+
+      const detectLevelProfile = () => {
+        const solvedTotal = cards.filter((c) => stateMap[c.dataset.taskId || '']?.solved).length;
+        const solvedMidOlymp = cards.filter(
+          (c) => (c.dataset.diff === 'mid' || c.dataset.diff === 'olymp') && stateMap[c.dataset.taskId || '']?.solved,
+        ).length;
+        if (solvedTotal < 15) {
+          return { key: 'base', label: 'Базовый', weights: { base: 0.6, mid: 0.35, olymp: 0.05 } };
+        }
+        if (solvedTotal < 60 && solvedMidOlymp < 22) {
+          return { key: 'mid', label: 'Средний', weights: { base: 0.25, mid: 0.55, olymp: 0.2 } };
+        }
+        return { key: 'olymp', label: 'Олимпиадный', weights: { base: 0.1, mid: 0.4, olymp: 0.5 } };
+      };
+
+      const LEVEL_WEIGHTS = {
+        base: { base: 0.6, mid: 0.35, olymp: 0.05 },
+        mid: { base: 0.25, mid: 0.55, olymp: 0.2 },
+        olymp: { base: 0.1, mid: 0.4, olymp: 0.5 },
+      };
+
+      const computeWeaknessData = () => {
+        const topicMap = new Map();
+        const skillMap = new Map();
+        cards.forEach((c) => {
+          const id = c.dataset.taskId || '';
+          const tp = c.dataset.topic || '';
+          const st = stateMap[id];
+          const solved = Boolean(st?.solved);
+          const err = !solved && (st?.attempts || 0) > 0;
+
+          const tRow = topicMap.get(tp) || {
+            topic: tp,
+            title: topicMeta[tp]?.title || tp,
+            courseUrl: topicMeta[tp]?.courseUrl || `/tasks?topic=${tp}`,
+            total: 0,
+            solved: 0,
+            errors: 0,
+          };
+          tRow.total += 1;
+          if (solved) tRow.solved += 1;
+          if (err) tRow.errors += 1;
+          topicMap.set(tp, tRow);
+
+          const skills = (c.dataset.skills || '').split(',').filter(Boolean);
+          skills.forEach((sk) => {
+            const sRow = skillMap.get(sk) || { total: 0, solved: 0, errors: 0 };
+            sRow.total += 1;
+            if (solved) sRow.solved += 1;
+            if (err) sRow.errors += 1;
+            skillMap.set(sk, sRow);
+          });
+        });
+
+        const topics = Array.from(topicMap.values())
+          .map((t) => ({
+            ...t,
+            weakness: ((t.total - t.solved) / Math.max(1, t.total)) * 100 + t.errors * 40,
+          }))
+          .sort((a, b) => b.weakness - a.weakness || a.solved - b.solved);
+
+        const skillWeak = new Map();
+        skillMap.forEach((s, sk) => {
+          skillWeak.set(sk, ((s.total - s.solved) / Math.max(1, s.total)) * 80 + s.errors * 35);
+        });
+        const topicWeak = new Map(topics.map((t) => [t.topic, t.weakness]));
+
+        return { topics, topicWeak, skillWeak };
+      };
+
+      const buildAdaptiveTest = (count, levelKey) => {
+        const weights = LEVEL_WEIGHTS[levelKey] || LEVEL_WEIGHTS.base;
+        const { topicWeak, skillWeak } = computeWeaknessData();
+
+        const eligible = cards.filter((c) => c.dataset.kind !== 'code');
+        const scored = eligible.map((card) => {
+          const id = card.dataset.taskId || '';
+          const st = stateMap[id];
+          const solved = Boolean(st?.solved);
+          const err = !solved && (st?.attempts || 0) > 0;
+          const tp = card.dataset.topic || '';
+          const skills = (card.dataset.skills || '').split(',').filter(Boolean);
+          const avgSk = skills.length
+            ? skills.reduce((s, sk) => s + (skillWeak.get(sk) || 0), 0) / skills.length
+            : 0;
+          const score =
+            (solved ? -500 : 0) +
+            (err ? 120 : 0) +
+            (topicWeak.get(tp) || 0) * 0.8 +
+            avgSk * 0.65 +
+            Math.random() * 25;
+          return {
+            card,
+            id,
+            tp,
+            diff: card.dataset.diff || 'base',
+            solved,
+            score,
+          };
+        });
+        scored.sort((a, b) => b.score - a.score);
+
+        const qBase = Math.round(count * weights.base);
+        const qMid = Math.round(count * weights.mid);
+        const quotas = {
+          base: qBase,
+          mid: qMid,
+          olymp: Math.max(0, count - qBase - qMid),
+        };
+        const topicCap = Math.max(2, Math.ceil(count / 3));
+        const chosen = [];
+        const chosenIds = new Set();
+        const topicCount = new Map();
+
+        const takeMatching = (pred, limit) => {
+          for (const item of scored) {
+            if (chosen.length >= count || limit <= 0) break;
+            if (chosenIds.has(item.id) || !pred(item)) continue;
+            chosenIds.add(item.id);
+            topicCount.set(item.tp, (topicCount.get(item.tp) || 0) + 1);
+            chosen.push(item);
+            limit -= 1;
+          }
+        };
+
+        (['base', 'mid', 'olymp']).forEach((df) => {
+          takeMatching(
+            (item) => !item.solved && item.diff === df && (topicCount.get(item.tp) || 0) < topicCap,
+            quotas[df],
+          );
+        });
+        takeMatching((item) => !item.solved && (topicCount.get(item.tp) || 0) < topicCap, count - chosen.length);
+        takeMatching((item) => !item.solved, count - chosen.length);
+        takeMatching(() => true, count - chosen.length);
+
+        const orderDiff = { base: 0, mid: 1, olymp: 2 };
+        chosen.sort((a, b) => (orderDiff[a.diff] ?? 0) - (orderDiff[b.diff] ?? 0));
+        return chosen.map((item) => item.card);
+      };
+
+      const renderSetupPreview = () => {
+        const detected = detectLevelProfile();
+        if (detectedLvlEl) {
+          detectedLvlEl.textContent = `По прогрессу: ${detected.label}`;
+        }
+        const { topics } = computeWeaknessData();
+        if (weakTopicsBox instanceof HTMLElement) {
+          weakTopicsBox.replaceChildren();
+          topics.slice(0, 4).forEach((t) => {
+            const chip = document.createElement('span');
+            chip.className = 'chip mono tb-weak-chip';
+            chip.textContent =
+              t.errors > 0
+                ? `${t.title}: ${t.solved}/${t.total} (ошибок: ${t.errors})`
+                : `${t.title}: ${t.solved}/${t.total}`;
+            weakTopicsBox.appendChild(chip);
+          });
+        }
+        root.querySelectorAll('[data-tb-test-lvl]').forEach((btn) => {
+          const active = btn.getAttribute('data-tb-test-lvl') === testLevelPref;
+          btn.classList.toggle('is-active', active);
+          btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+        });
+        root.querySelectorAll('[data-tb-test-len]').forEach((btn) => {
+          const active = Number(btn.getAttribute('data-tb-test-len')) === testLengthPref;
+          btn.classList.toggle('is-active', active);
+          btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+        });
+      };
+
+      const populateTestResults = () => {
+        const total = testQueue.length;
+        const rows = Array.from(testRecords.values());
+        const okCount = rows.filter((r) => r.answered && r.ok).length;
+        const accPct = total > 0 ? Math.round((okCount / total) * 100) : 0;
+        const xpEarned = rows.reduce((s, r) => s + r.xpEarned, 0);
+        const timeText = formatTestTime(testElapsedSec);
+
+        const tier =
+          accPct >= 80
+            ? {
+                tone: 'is-great',
+                title: 'Отлично!',
+                sub: 'Почти безошибочно! Сложные места собраны в разборе.',
+              }
+            : accPct >= 50
+              ? {
+                  tone: 'is-good',
+                  title: 'Хорошо!',
+                  sub: 'Неплохой результат — осталось дожать слабые темы в разборе.',
+                }
+              : {
+                  tone: 'is-bad',
+                  title: 'Не отчаивайтесь!',
+                  sub: 'Ошибки подсветили темы, которые стоит повторить прямо сейчас.',
+                };
+
+        if (bannerCardEl instanceof HTMLElement) {
+          bannerCardEl.classList.remove('is-great', 'is-good', 'is-bad');
+          bannerCardEl.classList.add(tier.tone);
+        }
+        if (bannerTitleEl) bannerTitleEl.textContent = tier.title;
+        if (bannerSubEl) bannerSubEl.textContent = tier.sub;
+        if (bannerMetricsEl instanceof HTMLElement) {
+          bannerMetricsEl.replaceChildren();
+          [
+            { k: 'Выполнение', v: `${accPct}% (${okCount}/${total})`, cls: accPct >= 50 ? 'is-ok' : '' },
+            { k: 'Время', v: timeText, cls: '' },
+            { k: 'Получено XP', v: `+${xpEarned}`, cls: 'is-xp' },
+          ].forEach((m) => {
+            const box = document.createElement('div');
+            box.className = `tb-summary-kpi ${m.cls}`.trim();
+            const valEl = document.createElement('strong');
+            valEl.className = 'tb-summary-kpi-v';
+            valEl.textContent = m.v;
+            const lblEl = document.createElement('span');
+            lblEl.className = 'mono muted tb-summary-kpi-l';
+            lblEl.textContent = m.k;
+            box.append(valEl, lblEl);
+            bannerMetricsEl.appendChild(box);
+          });
+        }
+
+        if (summarySubEl) {
+          summarySubEl.textContent =
+            okCount === total
+              ? `Все ${total} задач решены верно за ${timeText}.`
+              : `Верно ${okCount} из ${total} (${accPct}%) за ${timeText}. Задачи с ошибками и пропусками ниже.`;
+        }
+
+        if (summaryKpisBox instanceof HTMLElement) {
+          summaryKpisBox.replaceChildren();
+          [
+            { k: 'Верно', v: `${okCount} / ${total}`, cls: okCount === total ? 'is-ok' : '' },
+            { k: 'Точность', v: `${accPct}%`, cls: '' },
+            { k: 'Время', v: timeText, cls: '' },
+            { k: 'Получено XP', v: `+${xpEarned}`, cls: 'is-xp' },
+          ].forEach((m) => {
+            const cardEl = document.createElement('div');
+            cardEl.className = `tb-summary-kpi ${m.cls}`.trim();
+            const valEl = document.createElement('strong');
+            valEl.className = 'tb-summary-kpi-v';
+            valEl.textContent = m.v;
+            const lblEl = document.createElement('span');
+            lblEl.className = 'mono muted tb-summary-kpi-l';
+            lblEl.textContent = m.k;
+            cardEl.append(valEl, lblEl);
+            summaryKpisBox.appendChild(cardEl);
+          });
+        }
+
+        if (summaryTopicsBox instanceof HTMLElement) {
+          summaryTopicsBox.replaceChildren();
+          const byTopic = new Map();
+          rows.forEach((r) => {
+            const cur = byTopic.get(r.topic) || {
+              topic: r.topic,
+              title: topicMeta[r.topic]?.title || r.topic,
+              courseUrl: topicMeta[r.topic]?.courseUrl || `/tasks?topic=${r.topic}`,
+              total: 0,
+              ok: 0,
+            };
+            cur.total += 1;
+            if (r.answered && r.ok) cur.ok += 1;
+            byTopic.set(r.topic, cur);
+          });
+          Array.from(byTopic.values())
+            .sort((a, b) => a.ok / a.total - b.ok / b.total)
+            .forEach((t) => {
+              const rowEl = document.createElement('div');
+              rowEl.className = 'tb-sum-topic-row';
+              const topLine = document.createElement('div');
+              topLine.className = 'tb-sum-topic-top';
+              const nameEl = document.createElement('span');
+              nameEl.className = 'tb-sum-topic-name';
+              nameEl.textContent = t.title;
+              const statEl = document.createElement('span');
+              statEl.className = 'mono muted';
+              statEl.textContent = `${t.ok}/${t.total}`;
+              topLine.append(nameEl, statEl);
+
+              const bar = document.createElement('progress');
+              bar.className = 'tb-sum-bar';
+              bar.max = Math.max(1, t.total);
+              bar.value = t.ok;
+
+              const link = document.createElement('a');
+              link.href = t.courseUrl;
+              link.className = 'tb-sum-topic-link mono';
+              link.textContent = 'Повторить тему →';
+
+              rowEl.append(topLine, bar, link);
+              summaryTopicsBox.appendChild(rowEl);
+            });
+        }
+
+        const toReview = testQueue.filter((c) => {
+          const rec = testRecords.get(c.dataset.taskId || '');
+          return rec && (!rec.answered || !rec.ok);
+        });
+        if (summaryReviewWrap instanceof HTMLElement) {
+          summaryReviewWrap.hidden = toReview.length === 0;
+        }
+        if (summaryReviewBox instanceof HTMLElement) {
+          summaryReviewBox.replaceChildren();
+          toReview.forEach((c) => {
+            const id = c.dataset.taskId || '';
+            const rec = testRecords.get(id);
+            const row = document.createElement('div');
+            row.className = 'tb-review-row';
+
+            const left = document.createElement('div');
+            left.className = 'tb-review-meta';
+            const titleEl = document.createElement('span');
+            titleEl.className = 'tb-review-title';
+            titleEl.textContent = c.querySelector('.tb-title')?.textContent?.trim() || id;
+            const noteEl = document.createElement('span');
+            noteEl.className = 'mono muted tb-review-note';
+            const topicLbl = topicMeta[rec?.topic || '']?.title || '';
+            const stateLbl = rec?.answered ? 'ошибка' : 'пропущена';
+            noteEl.textContent = `${topicLbl} · ${stateLbl}`;
+            left.append(titleEl, noteEl);
+
+            const openBtn = document.createElement('button');
+            openBtn.type = 'button';
+            openBtn.className = 'btn btn-xs';
+            openBtn.textContent = 'Открыть разбор';
+            openBtn.addEventListener('click', () => openSpotlight(c, 'review'));
+
+            row.append(left, openBtn);
+            summaryReviewBox.appendChild(row);
+          });
+        }
+      };
+
+      const finishTestToBanner = () => {
+        unlockAllTestCards();
+        testElapsedSec = testStartedAt ? Math.max(1, Math.round((Date.now() - testStartedAt) / 1000)) : 0;
+        populateTestResults();
+        testMode = 'banner';
+        renderTestStage();
+      };
+
+      const startAdaptiveTest = () => {
+        cancelAllRetires();
+        unlockAllTestCards();
+        const detected = detectLevelProfile();
+        const levelKey = testLevelPref === 'auto' ? detected.key : testLevelPref;
+        testQueue = buildAdaptiveTest(testLengthPref, levelKey);
+        testIdx = 0;
+        testStartedAt = Date.now();
+        testElapsedSec = 0;
+        testRecords.clear();
+        testQueue.forEach((c) => {
+          const id = c.dataset.taskId || '';
+          testRecords.set(id, {
+            taskId: id,
+            topic: c.dataset.topic || '',
+            diff: c.dataset.diff || 'base',
+            answered: false,
+            ok: false,
+            skipped: false,
+            xpEarned: 0,
+            chosen: undefined,
+            text: '',
+          });
+        });
+        testMode = 'running';
+        renderTestStage();
+      };
+
+      const recordTestAnswer = (card, taskId, ok, newlySolved, answerMeta) => {
+        if (testMode !== 'running') return;
+        const rec = testRecords.get(taskId);
+        if (!rec || rec.answered) return;
+        rec.answered = true;
+        rec.ok = ok;
+        rec.skipped = false;
+        if (typeof answerMeta?.chosen === 'number') rec.chosen = answerMeta.chosen;
+        if (typeof answerMeta?.text === 'string') rec.text = answerMeta.text;
+        if (ok && newlySolved) rec.xpEarned += 15;
+        applyTestCardLock(card);
+        syncTestChrome();
+      };
+
+      if (testOpenBtn) {
+        testOpenBtn.addEventListener('click', () => {
+          cancelAllRetires();
+          if (testMode === 'idle') {
+            testMode = 'setup';
+            renderSetupPreview();
+          } else {
+            unlockAllTestCards();
+            testMode = 'idle';
+          }
+          renderTestStage();
+        });
+      }
+      root.querySelectorAll('[data-tb-test-lvl]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          testLevelPref = btn.getAttribute('data-tb-test-lvl') || 'auto';
+          renderSetupPreview();
+        });
+      });
+      root.querySelectorAll('[data-tb-test-len]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          testLengthPref = Number(btn.getAttribute('data-tb-test-len') || '12');
+          renderSetupPreview();
+        });
+      });
+      if (testStartBtn) testStartBtn.addEventListener('click', startAdaptiveTest);
+      if (testCancelBtn) {
+        testCancelBtn.addEventListener('click', () => {
+          testMode = 'idle';
+          renderTestStage();
+        });
+      }
+      if (testAbortBtn) {
+        testAbortBtn.addEventListener('click', () => {
+          unlockAllTestCards();
+          testMode = 'idle';
+          renderTestStage();
+        });
+      }
+      if (testFinishBtn) {
+        testFinishBtn.addEventListener('click', finishTestToBanner);
+      }
+      if (testPrevBtn) {
+        testPrevBtn.addEventListener('click', () => {
+          if (testIdx > 0) {
+            testIdx -= 1;
+            renderTestStage();
+          }
+        });
+      }
+      if (testNextBtn) {
+        testNextBtn.addEventListener('click', () => {
+          if (testIdx < testQueue.length - 1) {
+            testIdx += 1;
+            renderTestStage();
+          } else {
+            finishTestToBanner();
+          }
+        });
+      }
+      if (testSkipBtn) {
+        testSkipBtn.addEventListener('click', () => {
+          const curId = testQueue[testIdx]?.dataset.taskId || '';
+          const rec = testRecords.get(curId);
+          if (rec && !rec.answered) rec.skipped = true;
+          if (testIdx < testQueue.length - 1) {
+            testIdx += 1;
+            renderTestStage();
+          } else {
+            finishTestToBanner();
+          }
+        });
+      }
+      if (bannerDetailsBtn) {
+        bannerDetailsBtn.addEventListener('click', () => {
+          testMode = 'summary';
+          renderTestStage();
+        });
+      }
+      if (bannerExitBtn) {
+        bannerExitBtn.addEventListener('click', () => {
+          testMode = 'idle';
+          renderTestStage();
+        });
+      }
+      if (summaryRetryBtn) {
+        summaryRetryBtn.addEventListener('click', () => {
+          testMode = 'setup';
+          renderSetupPreview();
+          renderTestStage();
+        });
+      }
+      if (summaryExitBtn) {
+        summaryExitBtn.addEventListener('click', () => {
+          testMode = 'idle';
+          renderTestStage();
+        });
+      }
+
+      cards.forEach((card) => {
+        syncCardDom(card);
+        const taskId = card.dataset.taskId || '';
+
+        const bmBtn = card.querySelector('[data-tb-bm]');
+        if (bmBtn) {
+          bmBtn.addEventListener('click', () => {
+            const matchedBefore = cardMatches(card);
+            const prev = stateMap[taskId] || { attempts: 0 };
+            const nowIso = new Date().toISOString();
+            const next = {
+              ...prev,
+              bookmarked: !prev.bookmarked,
+              updatedAt: nowIso,
+            };
+            keepVisibleOnce.add(taskId);
+            persistTask(taskId, next);
+            syncCardDom(card);
+            applyFilters();
+            syncRetireAfterMutation(card, taskId, matchedBefore, 1400, 'accent');
+          });
+        }
+
+        if (card.dataset.kind === 'choice') {
+          const correctIdx = Number(card.dataset.correct || '0');
+          card.querySelectorAll('[data-tb-opt]').forEach((optBtn) => {
+            optBtn.addEventListener('click', () => {
+              if (testMode === 'running' && testRecords.get(taskId)?.answered) return;
+              const matchedBefore = cardMatches(card);
+              const idx = Number(optBtn.getAttribute('data-tb-opt'));
+              const prev = stateMap[taskId] || { attempts: 0 };
+              const ok = idx === correctIdx;
+              const nowIso = new Date().toISOString();
+              const next = {
+                ...prev,
+                attempts: (prev.attempts || 0) + 1,
+                chosen: idx,
+                lastOk: ok,
+                solved: Boolean(prev.solved || ok),
+                ...(ok && !prev.solvedAt ? { solvedAt: nowIso } : {}),
+                updatedAt: nowIso,
+              };
+              keepVisibleOnce.add(taskId);
+              persistTask(taskId, next);
+              syncCardDom(card);
+              applyFilters();
+              syncRetireAfterMutation(card, taskId, matchedBefore, ok ? 3500 : 1400, ok ? 'ok' : 'accent');
+              recordTestAnswer(card, taskId, ok, ok && !prev.solved, { chosen: idx });
+              if (ok && !prev.solved) {
+                window.__spNotifyXp?.({ delta: 15, label: 'Задача решена' });
+              }
+            });
+          });
+        } else if (card.dataset.kind === 'numeric') {
+          const form = card.querySelector('[data-tb-num-form]');
+          const inp = card.querySelector('[data-tb-num-input]');
+          if (form && inp instanceof HTMLInputElement) {
+            form.addEventListener('submit', (e) => {
+              e.preventDefault();
+              if (testMode === 'running' && testRecords.get(taskId)?.answered) return;
+              const raw = inp.value.trim();
+              const parsed = Number(raw.replace(',', '.').replace(/\s+/g, ''));
+              const fb = card.querySelector('[data-tb-feedback]');
+              const fbStatus = card.querySelector('[data-tb-fb-status]');
+              if (!raw || !Number.isFinite(parsed)) {
+                if (fb instanceof HTMLElement && fbStatus instanceof HTMLElement) {
+                  fb.hidden = false;
+                  fbStatus.classList.remove('is-ok');
+                  fbStatus.classList.add('is-bad');
+                  fbStatus.textContent = 'Введите число, например 8.2';
+                }
+                inp.focus();
+                return;
+              }
+              const matchedBefore = cardMatches(card);
+              const ans = Number(card.dataset.answer || '0');
+              const tol = Number(card.dataset.tolerance || '0.01');
+              const ok = Math.abs(parsed - ans) <= tol;
+              const prev = stateMap[taskId] || { attempts: 0 };
+              const nowIso = new Date().toISOString();
+              const next = {
+                ...prev,
+                attempts: (prev.attempts || 0) + 1,
+                text: raw.slice(0, 64),
+                lastOk: ok,
+                solved: Boolean(prev.solved || ok),
+                ...(ok && !prev.solvedAt ? { solvedAt: nowIso } : {}),
+                updatedAt: nowIso,
+              };
+              keepVisibleOnce.add(taskId);
+              persistTask(taskId, next);
+              syncCardDom(card);
+              applyFilters();
+              syncRetireAfterMutation(card, taskId, matchedBefore, ok ? 3500 : 1400, ok ? 'ok' : 'accent');
+              recordTestAnswer(card, taskId, ok, ok && !prev.solved, { text: raw.slice(0, 64) });
+              if (ok && !prev.solved) {
+                window.__spNotifyXp?.({ delta: 15, label: 'Задача решена' });
+              }
+            });
+          }
+        } else if (card.dataset.kind === 'code') {
+          card.addEventListener('sp:code-evaluated', (ev) => {
+            const d = ev instanceof CustomEvent ? ev.detail || {} : {};
+            const ok = Boolean(d.ok);
+            const matchedBefore = cardMatches(card);
+            const prev = stateMap[taskId] || { attempts: 0 };
+            const nowIso = new Date().toISOString();
+            const codeText = typeof d.code === 'string' ? d.code.slice(0, 8192) : prev.code;
+            const next = {
+              ...prev,
+              attempts: (prev.attempts || 0) + 1,
+              ...(typeof codeText === 'string' ? { code: codeText } : {}),
+              lastOk: ok,
+              solved: Boolean(prev.solved || ok),
+              ...(ok && !prev.solvedAt ? { solvedAt: nowIso } : {}),
+              updatedAt: nowIso,
+            };
+            keepVisibleOnce.add(taskId);
+            persistTask(taskId, next);
+            syncCardDom(card);
+            applyFilters();
+            syncRetireAfterMutation(card, taskId, matchedBefore, ok ? 3500 : 1400, ok ? 'ok' : 'accent');
+            if (ok && !prev.solved) {
+              window.__spNotifyXp?.({ delta: 15, label: 'Задача решена' });
+            }
+          });
+        }
+
+        const reportBtn = card.querySelector('[data-tb-report]');
+        if (reportBtn) {
+          reportBtn.addEventListener('click', () => {
+            const title = card.querySelector('.tb-title')?.textContent?.trim() || taskId;
+            window.__spOpenReport?.({
+              kind: 'task',
+              targetId: taskId,
+              targetTitle: title,
+              url: `/tasks?task=${encodeURIComponent(taskId)}`,
+            });
+          });
+        }
+
+        const resetBtn = card.querySelector('[data-tb-reset]');
+        if (resetBtn) {
+          resetBtn.addEventListener('click', () => {
+            const matchedBefore = cardMatches(card);
+            cancelRetire(taskId);
+            const prev = stateMap[taskId] || { attempts: 0 };
+            if (prev.solved) {
+              window.__spShiftXp?.(-15);
+            }
+            const nowIso = new Date().toISOString();
+            const next = {
+              attempts: prev.attempts || 0,
+              solved: false,
+              ...(prev.bookmarked ? { bookmarked: true } : {}),
+              updatedAt: nowIso,
+            };
+            const inp = card.querySelector('[data-tb-num-input]');
+            if (inp instanceof HTMLInputElement) inp.value = '';
+            if (card.dataset.kind === 'code') {
+              card.dispatchEvent(new CustomEvent('sp:code-reset', { bubbles: true }));
+            }
+            keepVisibleOnce.add(taskId);
+            persistTask(taskId, next, true);
+            syncCardDom(card);
+            applyFilters();
+            syncRetireAfterMutation(card, taskId, matchedBefore, 1400, 'accent');
+          });
+        }
+      });
+
+      const params = new URLSearchParams(location.search);
+      const qTopic = params.get('topic');
+      const qStatus = params.get('status');
+      const qDiff = params.get('difficulty');
+      const qSkill = params.get('skill');
+      const qTask = params.get('task');
+      if (qTopic && VALID_TOPICS.has(qTopic)) {
+        activeTopic = qTopic;
+      }
+      if (qStatus && VALID_STATUSES.has(qStatus)) {
+        activeStatus = qStatus;
+      }
+      if (qDiff && VALID_DIFFS.has(qDiff)) {
+        activeDiff = qDiff;
+      }
+      if (qSkill && VALID_SKILLS.has(qSkill)) {
+        activeSkill = qSkill;
+      }
+
+      updateCounters();
+      if (qTask) {
+        keepVisibleOnce.add(qTask);
+      }
+      applyFilters();
+      if (qTask) {
+        setTimeout(() => focusTask(qTask), 80);
+      }
+
+      window.addEventListener('sp:open-task', (ev) => {
+        const d = ev instanceof CustomEvent ? ev.detail || {} : {};
+        cancelAllRetires();
+        activeTopic = d.topic && VALID_TOPICS.has(d.topic) ? d.topic : 'all';
+        activeDiff = d.diff && VALID_DIFFS.has(d.diff) ? d.diff : 'all';
+        activeStatus = d.status && VALID_STATUSES.has(d.status) ? d.status : DEFAULT_STATUS;
+        activeSkill = d.skill && VALID_SKILLS.has(d.skill) ? d.skill : 'all';
+        activeQuery = '';
+        visibleLimit = PAGE_SIZE;
+        if (searchInput instanceof HTMLInputElement) searchInput.value = '';
+        keepVisibleOnce.clear();
+        if (d.taskId) keepVisibleOnce.add(d.taskId);
+        applyFilters();
+        if (d.taskId) {
+          setTimeout(() => focusTask(d.taskId), 60);
+        }
+      });
+
+      window.addEventListener('sp:tasks-synced', (ev) => {
+        const incoming = ev instanceof CustomEvent ? ev.detail?.tasks : null;
+        if (!incoming || typeof incoming !== 'object') return;
+        for (const [id, entry] of Object.entries(incoming)) {
+          const merged = mergeEntry(entry, stateMap[id]);
+          if (merged) stateMap[id] = merged;
+        }
+        writeLocalMap(stateMap);
+        cards.forEach(syncCardDom);
+        updateCounters();
+        applyFilters();
+      });
+    });
+  })();
+</script>
+
+<script>
+  import { createPyEditor, type PyEditorInstance } from '../scripts/py-editor';
+  import { resolveRunError, runPython, warmupPyodide, type PyPackageName } from '../scripts/py-runner';
+
+  interface CodeTaskClientCfg {
+    packages: PyPackageName[];
+    starterCode: string;
+    setupCode: string;
+    testCode: string;
+  }
+
+  interface CodeCardState {
+    editor: PyEditorInstance;
+    cfg: CodeTaskClientCfg;
+    warmed: boolean;
+    clearOutputs: () => void;
+  }
+
+  const mountedCards = new WeakMap<HTMLElement, CodeCardState>();
+
+  function readSavedCode(taskId: string): string | undefined {
+    try {
+      const raw = localStorage.getItem('sp_task_bank_v1');
+      if (!raw) return undefined;
+      const parsed = JSON.parse(raw);
+      const code = parsed?.tasks?.[taskId]?.code;
+      return typeof code === 'string' && code.length > 0 ? code : undefined;
+    } catch {
+      return undefined;
+    }
+  }
+
+  function ensureCodeCardMounted(card: HTMLElement, savedCode?: string) {
+    if (mountedCards.has(card)) return;
+    const host = card.querySelector('[data-tb-code-host]');
+    const cfgEl = card.querySelector('[data-tb-code-cfg]');
+    const runBtn = card.querySelector('[data-tb-code-run]');
+    const resetEdBtn = card.querySelector('[data-tb-code-reset-ed]');
+    const statusEl = card.querySelector('[data-tb-code-status]');
+    const casesEl = card.querySelector('[data-tb-code-cases]');
+    const outWrapEl = card.querySelector('[data-tb-code-out-wrap]');
+    const outEl = card.querySelector('[data-tb-code-out]');
+    const errEl = card.querySelector('[data-tb-code-err]');
+    if (
+      !(host instanceof HTMLElement) ||
+      !(cfgEl instanceof HTMLScriptElement) ||
+      !(runBtn instanceof HTMLButtonElement) ||
+      !(statusEl instanceof HTMLElement)
+    ) {
+      return;
+    }
+
+    let cfg: CodeTaskClientCfg;
+    try {
+      cfg = JSON.parse(cfgEl.textContent || '{}');
+    } catch {
+      return;
+    }
+
+    const packages = Array.isArray(cfg.packages) ? cfg.packages : [];
+    const starterCode = typeof cfg.starterCode === 'string' ? cfg.starterCode : '';
+    const setupCode = typeof cfg.setupCode === 'string' ? cfg.setupCode : '';
+    const testCode = typeof cfg.testCode === 'string' ? cfg.testCode : '';
+    const initialCode = savedCode ?? readSavedCode(card.dataset.taskId || '') ?? starterCode;
+
+    const clearOutputs = () => {
+      if (casesEl instanceof HTMLElement) {
+        casesEl.replaceChildren();
+        casesEl.hidden = true;
+      }
+      if (outWrapEl instanceof HTMLElement) {
+        outWrapEl.hidden = true;
+      }
+      if (outEl instanceof HTMLElement) {
+        outEl.textContent = '';
+      }
+      if (errEl instanceof HTMLElement) {
+        errEl.textContent = '';
+        errEl.hidden = true;
+      }
+      state?.editor?.setError(null);
+    };
+
+    const runChecks = async () => {
+      runBtn.disabled = true;
+      clearOutputs();
+      const studentCode = state.editor.getValue();
+
+      const res = await runPython(
+        {
+          code: studentCode,
+          packages,
+          setupCode,
+          testCode,
+          mode: 'tests',
+        },
+        (_phase, detail) => {
+          statusEl.textContent = detail;
+        },
+      );
+
+      if (casesEl instanceof HTMLElement && (res.cases.length > 0 || res.error)) {
+        casesEl.replaceChildren();
+        const head = document.createElement('div');
+        head.className = `py-cases-head mono ${res.ok ? 'is-ok' : 'is-bad'}`;
+        head.textContent = res.ok
+          ? `✓ Все проверки пройдены (${res.passed}/${res.total})`
+          : res.error
+            ? '× Ошибка выполнения'
+            : `× Пройдено ${res.passed} из ${res.total}`;
+        casesEl.appendChild(head);
+        for (const c of res.cases) {
+          const row = document.createElement('div');
+          row.className = `py-case-row mono ${c.ok ? 'is-ok' : 'is-bad'}`;
+          const mark = document.createElement('span');
+          mark.className = 'py-case-mark';
+          mark.textContent = c.ok ? '✓' : '×';
+          const nameEl = document.createElement('span');
+          nameEl.className = 'py-case-name';
+          nameEl.textContent = c.name;
+          row.append(mark, nameEl);
+          if (!c.ok && c.error) {
+            const errLine = document.createElement('span');
+            errLine.className = 'py-case-err';
+            errLine.textContent = c.error;
+            row.appendChild(errLine);
+          }
+          casesEl.appendChild(row);
+        }
+        casesEl.hidden = false;
+      }
+
+      if (outWrapEl instanceof HTMLElement && outEl instanceof HTMLElement && res.stdout.trim()) {
+        outEl.textContent = res.stdout.trimEnd();
+        outWrapEl.hidden = false;
+      }
+
+      if (errEl instanceof HTMLElement && res.error) {
+        errEl.textContent = res.error;
+        errEl.hidden = false;
+      }
+      state.editor.setError(resolveRunError(res));
+
+      statusEl.textContent = res.total > 0
+        ? `Пройдено ${res.passed}/${res.total} · ${res.ms} мс`
+        : `${res.ms} мс`;
+      runBtn.disabled = false;
+
+      card.dispatchEvent(
+        new CustomEvent('sp:code-evaluated', {
+          bubbles: true,
+          detail: { ok: res.ok, code: studentCode },
+        }),
+      );
+    };
+
+    const editor = createPyEditor(host, {
+      value: initialCode,
+      minLines: 5,
+      maxLines: 18,
+      packages,
+      ariaLabel: `Код Python для задачи ${card.dataset.taskId || ''}`,
+      onRun: () => {
+        if (!runBtn.disabled) void runChecks();
+      },
+    });
+
+    const state: CodeCardState = { editor, cfg, warmed: false, clearOutputs };
+    mountedCards.set(card, state);
+
+    card.addEventListener('focusin', () => {
+      if (state.warmed) return;
+      state.warmed = true;
+      void warmupPyodide(packages, (_phase, detail) => {
+        if (!runBtn.disabled) statusEl.textContent = detail;
+      });
+    });
+
+    runBtn.addEventListener('click', () => {
+      void runChecks();
+    });
+
+    if (resetEdBtn instanceof HTMLButtonElement) {
+      resetEdBtn.addEventListener('click', () => {
+        state.editor.setValue(starterCode);
+        clearOutputs();
+        statusEl.textContent = 'Код сброшен';
+      });
+    }
+  }
+
+  document.addEventListener('sp:code-mount', (ev) => {
+    const target = ev.target;
+    if (!(target instanceof HTMLElement)) return;
+    const saved = ev instanceof CustomEvent ? ev.detail?.savedCode : undefined;
+    ensureCodeCardMounted(target, typeof saved === 'string' ? saved : undefined);
+  });
+
+  document.addEventListener('sp:code-reset', (ev) => {
+    const target = ev.target;
+    if (!(target instanceof HTMLElement)) return;
+    const st = mountedCards.get(target);
+    if (!st) return;
+    st.editor.setValue(st.cfg.starterCode || '');
+    st.clearOutputs();
+    const statusEl = target.querySelector('[data-tb-code-status]');
+    if (statusEl instanceof HTMLElement) statusEl.textContent = '';
+  });
+
+  document.querySelectorAll('[data-tb-card][data-kind="code"]:not([hidden])').forEach((el) => {
+    if (el instanceof HTMLElement) ensureCodeCardMounted(el);
+  });
+</script>
+
+<style>
+  .tb-root {
+    min-width: 0;
+  }
+
+  .tb-win {
+    padding: 1.05rem 1.15rem;
+  }
+
+  .tb-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    flex-wrap: wrap;
+    padding-bottom: 0.9rem;
+    border-bottom: 2px dashed color-mix(in srgb, var(--line) 35%, transparent);
+  }
+
+  .tb-top-stat {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    flex-wrap: wrap;
+    min-width: 0;
+  }
+
+  progress.tb-prog {
+    appearance: none;
+    -webkit-appearance: none;
+    display: block;
+    inline-size: 7.5rem;
+    max-inline-size: 100%;
+    block-size: 9px;
+    border: 2px solid var(--line);
+    background: var(--panel-2);
+    overflow: clip;
+  }
+
+  progress.tb-prog::-webkit-progress-bar {
+    background: transparent;
+  }
+
+  progress.tb-prog::-webkit-progress-value {
+    background: var(--ok);
+    transition: inline-size 0.25s ease;
+  }
+
+  progress.tb-prog::-moz-progress-bar {
+    background: var(--ok);
+  }
+
+  .tb-top-actions {
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+    flex-wrap: wrap;
+  }
+
+  .tb-act-short {
+    display: none;
+  }
+
+  .tb-test-launch-btn {
+    border-color: var(--accent-ink);
+    background: var(--accent-soft);
+  }
+
+  .tb-test-launch-btn.is-active {
+    background: var(--accent-bg);
+    color: var(--on-accent);
+  }
+
+  .tb-daily-btn {
+    border-color: color-mix(in srgb, var(--accent-2) 65%, var(--line));
+  }
+
+  .tb-test-setup,
+  .tb-test-summary {
+    margin-top: 0.9rem;
+    padding: 0.95rem 1.05rem;
+    border: var(--border-subtle);
+    background: var(--panel-2);
+    display: grid;
+    gap: 0.85rem;
+  }
+
+  .tb-test-setup[hidden],
+  .tb-test-hud[hidden],
+  .tb-test-nav[hidden],
+  .tb-test-summary[hidden],
+  .tb-root [hidden] {
+    display: none !important;
+  }
+
+  .tb-test-setup-head,
+  .tb-summary-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 0.75rem;
+    flex-wrap: wrap;
+  }
+
+  .tb-test-h {
+    margin: 0;
+    font-family: var(--font-pixel);
+    font-size: 1.5rem;
+    line-height: 1.1;
+  }
+
+  .tb-test-sub {
+    margin: 0.2rem 0 0;
+    font-size: 0.9rem;
+  }
+
+  .tb-detected-lvl {
+    border-color: var(--accent-2);
+    color: var(--accent-2);
+  }
+
+  .tb-test-options {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr));
+    gap: 0.75rem 1rem;
+  }
+
+  .tb-test-opt-group,
+  .tb-test-weak-block {
+    display: grid;
+    gap: 0.35rem;
+    align-content: start;
+  }
+
+  .tb-test-lbl {
+    font-size: 0.76rem;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+  }
+
+  .tb-test-pills {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+  }
+
+  .tb-test-pills .btn.is-active {
+    background: var(--accent-bg);
+    border-color: var(--line);
+    color: var(--on-accent);
+  }
+
+  .tb-weak-topics {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+  }
+
+  .tb-win :global(.tb-weak-chip) {
+    font-size: 0.78rem;
+  }
+
+  .tb-test-setup-foot {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    flex-wrap: wrap;
+    padding-top: 0.35rem;
+    border-top: 1.5px dashed color-mix(in srgb, var(--line) 30%, transparent);
+  }
+
+  .tb-test-start-btn {
+    background: var(--accent-bg);
+    color: var(--on-accent);
+    border-color: var(--line);
+  }
+
+  .tb-test-hud {
+    margin-top: 0.9rem;
+    padding: 0.7rem 0.9rem;
+    border: 2px solid var(--accent-2);
+    background: color-mix(in srgb, var(--accent-2) 7%, var(--panel));
+    display: grid;
+    gap: 0.55rem;
+  }
+
+  .tb-test-hud-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.65rem;
+    flex-wrap: wrap;
+  }
+
+  .tb-test-counter {
+    font-size: 0.88rem;
+  }
+
+  .tb-test-hud-actions {
+    display: flex;
+    align-items: center;
+    gap: 0.65rem;
+  }
+
+  .tb-test-dots {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.3rem;
+  }
+
+  .tb-win :global(.tb-test-dot) {
+    min-width: 28px;
+    height: 26px;
+    padding: 0 0.35rem;
+    border: 1.5px solid color-mix(in srgb, var(--line) 45%, transparent);
+    background: var(--panel);
+    color: var(--fg);
+    font-size: 0.78rem;
+    cursor: pointer;
+  }
+
+  .tb-win :global(.tb-test-dot.is-ok) {
+    border-color: var(--ok);
+    background: color-mix(in srgb, var(--ok) 18%, var(--panel));
+    color: var(--ok);
+  }
+
+  .tb-win :global(.tb-test-dot.is-ok-retry) {
+    border-color: var(--accent-2);
+    background: color-mix(in srgb, var(--accent-2) 15%, var(--panel));
+  }
+
+  .tb-win :global(.tb-test-dot.is-wrong) {
+    border-color: var(--err);
+    background: color-mix(in srgb, var(--err) 14%, var(--panel));
+    color: var(--err);
+  }
+
+  .tb-win :global(.tb-test-dot.is-skip) {
+    border-style: dashed;
+    color: var(--muted);
+  }
+
+  .tb-win :global(.tb-test-dot.is-cur) {
+    border-color: var(--accent-ink);
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent-ink) 35%, transparent);
+    font-weight: 700;
+  }
+
+  .tb-test-nav {
+    margin-top: 0.85rem;
+    padding-top: 0.7rem;
+    border-top: 2px dashed color-mix(in srgb, var(--line) 30%, transparent);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.6rem;
+    flex-wrap: wrap;
+  }
+
+  .tb-test-step-hint {
+    font-size: 0.8rem;
+  }
+
+  .tb-test-nav-right {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+  }
+
+  .tb-test-next-btn.is-ready {
+    background: var(--accent-bg);
+    color: var(--on-accent);
+    border-color: var(--line);
+  }
+
+  .tb-root.is-test-running .tb-hint,
+  .tb-root.is-test-running .tb-reset-btn,
+  .tb-root.is-test-running .tb-lesson-link {
+    display: none;
+  }
+
+  .tb-card.is-test-locked .tb-opt:disabled,
+  .tb-card.is-test-locked .tb-num-input:disabled,
+  .tb-card.is-test-locked .tb-check-btn:disabled {
+    pointer-events: none;
+    cursor: default;
+    opacity: 1;
+    transform: none;
+    box-shadow: none;
+  }
+
+  .tb-card.is-test-locked .tb-opt:disabled:not(.is-correct):not(.is-wrong) {
+    opacity: 0.72;
+  }
+
+  .tb-test-banner[hidden] {
+    display: none;
+  }
+
+  .tb-test-banner {
+    margin-top: 0.9rem;
+  }
+
+  .tb-result-banner {
+    padding: 1.15rem 1.25rem;
+    border: 2px solid var(--line);
+    background: color-mix(in srgb, var(--panel) 92%, var(--bg));
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: center;
+    gap: 1rem 1.4rem;
+    box-shadow: var(--shadow-sm);
+  }
+
+  .tb-result-banner.is-great {
+    border-color: var(--ok);
+    background: color-mix(in srgb, var(--ok) 10%, var(--panel));
+  }
+
+  .tb-result-banner.is-good {
+    border-color: var(--accent-2);
+    background: color-mix(in srgb, var(--accent-2) 10%, var(--panel));
+  }
+
+  .tb-result-banner.is-bad {
+    border-color: color-mix(in srgb, var(--err) 75%, var(--line));
+    background: color-mix(in srgb, var(--err) 8%, var(--panel));
+  }
+
+  .tb-result-art {
+    width: min(192px, 100%);
+  }
+  .tb-result-art :global([data-sigma]) {
+    display: none;
+  }
+  .is-great .tb-result-art :global([data-sigma='great']),
+  .is-good .tb-result-art :global([data-sigma='good']),
+  .is-bad .tb-result-art :global([data-sigma='bad']) {
+    display: block;
+  }
+
+  .tb-result-info {
+    display: grid;
+    gap: 0.55rem;
+    min-width: 0;
+  }
+
+  .tb-result-title {
+    margin: 0;
+    font-family: var(--font-pixel);
+    font-size: clamp(1.75rem, 3vw, 2.25rem);
+    line-height: 1.05;
+  }
+
+  .tb-result-banner.is-great .tb-result-title {
+    color: var(--ok);
+  }
+
+  .tb-result-banner.is-good .tb-result-title {
+    color: var(--accent-2);
+  }
+
+  .tb-result-banner.is-bad .tb-result-title {
+    color: var(--err);
+  }
+
+  .tb-result-metrics {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(135px, 100%), 1fr));
+    gap: 0.55rem;
+    margin-top: 0.15rem;
+  }
+
+  @media (max-width: 720px) {
+    .tb-result-banner {
+      padding: 0.9rem;
+      gap: 0.5rem;
+      grid-template-columns: minmax(0, 1fr);
+      justify-items: center;
+      text-align: center;
+    }
+
+    .tb-result-art {
+      width: 144px;
+    }
+
+    .tb-result-info {
+      width: 100%;
+    }
+
+    .tb-result-metrics {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .tb-result-metrics :global(.tb-summary-kpi:first-child) {
+      grid-column: 1 / -1;
+    }
+
+    .tb-result-banner .tb-test-setup-foot {
+      justify-content: center;
+    }
+  }
+
+  .tb-summary-kpis {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr));
+    gap: 0.65rem;
+  }
+
+  .tb-win :global(.tb-summary-kpi) {
+    border: 2px solid var(--line);
+    background: var(--panel);
+    padding: 0.6rem 0.75rem;
+    display: grid;
+    gap: 0.15rem;
+  }
+
+  .tb-win :global(.tb-summary-kpi.is-ok) {
+    border-color: var(--ok);
+  }
+
+  .tb-win :global(.tb-summary-kpi.is-xp) {
+    border-color: var(--accent-2);
+  }
+
+  .tb-win :global(.tb-summary-kpi-v) {
+    font-family: var(--font-pixel);
+    font-size: 1.7rem;
+    line-height: 1;
+  }
+
+  .tb-win :global(.tb-summary-kpi-l) {
+    font-size: 0.78rem;
+  }
+
+  .tb-summary-section {
+    display: grid;
+    gap: 0.45rem;
+  }
+
+  .tb-summary-h {
+    margin: 0;
+    font-size: 0.84rem;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+  }
+
+  .tb-summary-topics,
+  .tb-summary-review {
+    display: grid;
+    gap: 0.5rem;
+  }
+
+  .tb-win :global(.tb-sum-topic-row) {
+    display: grid;
+    gap: 0.28rem;
+    padding: 0.5rem 0.7rem;
+    border: 1.5px dashed color-mix(in srgb, var(--line) 32%, transparent);
+    background: var(--panel);
+  }
+
+  .tb-win :global(.tb-sum-topic-top) {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+  }
+
+  .tb-win :global(.tb-sum-topic-name) {
+    font-weight: 600;
+    font-size: 0.92rem;
+  }
+
+  .tb-win :global(.tb-sum-bar) {
+    width: 100%;
+    height: 7px;
+    border: 1px solid var(--line);
+    background: var(--bg);
+    appearance: none;
+  }
+
+  .tb-win :global(.tb-sum-bar::-webkit-progress-bar) {
+    background: transparent;
+  }
+
+  .tb-win :global(.tb-sum-bar::-webkit-progress-value) {
+    background: var(--ok);
+  }
+
+  .tb-win :global(.tb-sum-bar::-moz-progress-bar) {
+    background: var(--ok);
+  }
+
+  .tb-win :global(.tb-sum-topic-link) {
+    font-size: 0.78rem;
+    color: var(--accent-2);
+    text-decoration: none;
+    justify-self: start;
+  }
+
+  .tb-win :global(.tb-sum-topic-link:hover) {
+    text-decoration: underline;
+    color: var(--accent-ink);
+  }
+
+  .tb-win :global(.tb-review-row) {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    padding: 0.55rem 0.7rem;
+    border: 1.5px solid color-mix(in srgb, var(--line) 35%, transparent);
+    background: var(--panel);
+    flex-wrap: wrap;
+  }
+
+  .tb-win :global(.tb-review-meta) {
+    display: grid;
+    gap: 0.15rem;
+    min-width: 0;
+  }
+
+  .tb-win :global(.tb-review-title) {
+    font-weight: 600;
+    font-size: 0.92rem;
+  }
+
+  .tb-win :global(.tb-review-note) {
+    font-size: 0.78rem;
+  }
+
+  .tb-filters {
+    display: grid;
+    gap: 0.75rem;
+    margin-top: 0.9rem;
+    min-width: 0;
+  }
+
+  .tb-filters[hidden],
+  .tb-root.is-test-running .tb-filters,
+  [data-tb-spot-next][hidden] {
+    display: none !important;
+  }
+
+  .tb-controls-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.65rem 1rem;
+    flex-wrap: wrap;
+    min-width: 0;
+  }
+
+  .tb-controls-left {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+
+  .tb-selects {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    align-items: center;
+    min-width: 0;
+  }
+
+  /* ---------- Custom pixel dropdowns ---------- */
+
+  .tb-dd {
+    position: relative;
+    z-index: 2;
+    min-width: 0;
+  }
+
+  .tb-dd.is-topic .tb-dd-trigger {
+    min-width: 11.2rem;
+  }
+
+  .tb-dd.is-topic .tb-dd-menu {
+    max-height: 22rem;
+    overflow-y: auto;
+  }
+
+  .tb-dd.is-open {
+    z-index: 65;
+  }
+
+  .tb-dd-trigger {
+    display: inline-flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.55rem;
+    width: 100%;
+    min-width: 9.2rem;
+    min-height: 2.35rem;
+    padding: 0.35rem 0.7rem;
+    border: 2px solid var(--line);
+    border-radius: 0;
+    background: var(--panel-2);
+    color: var(--fg);
+    font-family: var(--font-body);
+    font-size: 0.88rem;
+    font-weight: 600;
+    letter-spacing: 0.01em;
+    line-height: 1.2;
+    box-shadow: var(--shadow-sm);
+    cursor: pointer;
+    text-align: left;
+    transition: transform 0.08s ease, box-shadow 0.08s ease, border-color 0.08s ease;
+  }
+
+  .tb-dd-trigger:hover,
+  .tb-dd-trigger:focus-visible,
+  .tb-dd.is-open .tb-dd-trigger {
+    border-color: var(--accent-ink);
+    transform: translate(-1px, -1px);
+    box-shadow: var(--shadow-hover);
+    outline: none;
+  }
+
+  .tb-dd.is-filtered .tb-dd-trigger {
+    border-color: var(--accent-ink);
+    background: var(--accent-soft);
+  }
+
+  .tb-dd-val {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 0.45rem;
+    min-width: 0;
+    overflow: hidden;
+  }
+
+  .tb-dd-label {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    min-width: 0;
+  }
+
+  .tb-dd-cnt,
+  .tb-dd-opt-cnt {
+    font-size: 0.72rem;
+    line-height: 1;
+    opacity: 0.76;
+    flex: none;
+  }
+
+  .tb-dd-opt-cnt {
+    margin-left: auto;
+    padding-left: 0.45rem;
+  }
+
+  .tb-dd-opt[aria-selected='true'] .tb-dd-opt-cnt {
+    opacity: 0.96;
+  }
+
+  .tb-dd-caret {
+    font-size: 0.72rem;
+    line-height: 1;
+    flex: none;
+    transition: transform 0.12s ease;
+  }
+
+  .tb-dd.is-open .tb-dd-caret {
+    transform: rotate(180deg);
+  }
+
+  .tb-dd-menu {
+    position: absolute;
+    top: calc(100% + 5px);
+    left: 0;
+    min-width: 100%;
+    width: max-content;
+    max-width: min(18.5rem, calc(100vw - 2.2rem));
+    z-index: 60;
+    margin: 0;
+    padding: 0.3rem;
+    list-style: none;
+    display: grid;
+    gap: 2px;
+    border: 2px solid var(--line);
+    background: var(--panel);
+    box-shadow: var(--shadow);
+  }
+
+  .tb-dd-menu[hidden] {
+    display: none;
+  }
+
+  .tb-dd-menu.is-up {
+    top: auto;
+    bottom: calc(100% + 5px);
+  }
+
+  .tb-dd-menu.is-right {
+    left: auto;
+    right: 0;
+  }
+
+  .tb-dd-opt {
+    display: flex;
+    align-items: center;
+    gap: 0.42rem;
+    padding: 0.42rem 0.55rem;
+    border: 1.5px solid transparent;
+    color: var(--fg);
+    font-family: var(--font-body);
+    font-size: 0.88rem;
+    font-weight: 500;
+    letter-spacing: 0.01em;
+    line-height: 1.25;
+    cursor: pointer;
+    user-select: none;
+  }
+
+  .tb-dd-mark {
+    width: 0.75rem;
+    font-size: 0.78rem;
+    line-height: 1;
+    opacity: 0;
+    flex: none;
+  }
+
+  .tb-dd-opt-text {
+    white-space: nowrap;
+  }
+
+  .tb-dd-opt:hover:not([aria-selected='true']),
+  .tb-dd-opt.is-kb:not([aria-selected='true']),
+  .tb-dd-opt:focus-visible:not([aria-selected='true']) {
+    background: var(--accent-soft);
+    border-color: var(--accent-ink);
+    outline: none;
+  }
+
+  .tb-dd-opt[aria-selected='true'] {
+    background: var(--accent-bg);
+    color: var(--on-accent);
+    border-color: var(--line);
+  }
+
+  .tb-dd-opt[aria-selected='true']:focus-visible {
+    outline: 2px dashed var(--line);
+    outline-offset: -3px;
+  }
+
+  .tb-dd-opt[aria-selected='true'] .tb-dd-mark {
+    opacity: 1;
+  }
+
+  /* ---------- Search + Counter ---------- */
+
+  .tb-search-row {
+    display: contents;
+  }
+
+  .tb-filter-toggle {
+    display: none;
+  }
+
+  .tb-search-wrap {
+    flex: 1 1 190px;
+    max-width: 17.5rem;
+    min-width: 0;
+  }
+
+  .tb-search {
+    width: 100%;
+    min-height: 2.3rem;
+    height: 2.3rem;
+    padding: 0.34rem 0.65rem;
+    border: 2px solid var(--line);
+    border-radius: 0;
+    background: var(--panel);
+    color: var(--fg);
+    font-size: 0.86rem;
+    line-height: 1.25;
+  }
+
+  .tb-search:focus-visible {
+    outline: 2px dashed var(--accent);
+    outline-offset: 2px;
+    border-color: var(--accent);
+  }
+
+  .tb-count-side {
+    display: flex;
+    align-items: center;
+    gap: 0.65rem;
+    flex-wrap: wrap;
+    font-size: 0.78rem;
+  }
+
+  .tb-skill-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    padding: 0.16rem 0.52rem;
+    border: 1.5px solid var(--accent-ink);
+    background: color-mix(in srgb, var(--accent) 14%, var(--panel));
+    color: var(--fg);
+    font-family: var(--font-mono);
+    font-size: 0.75rem;
+    cursor: pointer;
+    box-shadow: var(--shadow-sm);
+  }
+
+  .tb-skill-pill:hover {
+    border-color: var(--fg);
+    color: var(--accent-ink);
+  }
+
+  .tb-skill-pill[hidden] {
+    display: none;
+  }
+
+  .tb-reset-filters {
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--accent-ink);
+    font-family: var(--font-pixel);
+    font-size: 1.1rem;
+    font-weight: 500;
+    letter-spacing: 0.02em;
+    line-height: 1.1;
+    cursor: pointer;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+
+  .tb-list {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.9rem;
+    margin-top: 0.9rem;
+  }
+
+  .tb-card {
+    position: relative;
+    border: var(--border-subtle);
+    background: var(--panel-2);
+    padding: 0.95rem 1.05rem;
+    display: grid;
+    gap: 0.62rem;
+    min-width: 0;
+  }
+
+  .tb-card.is-retiring::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: 3px;
+    background: var(--tb-retire-bar, var(--ok));
+    transform-origin: left center;
+    pointer-events: none;
+    animation: tb-retire-drain var(--tb-retire-ms, 3500ms) linear forwards;
+  }
+
+  @keyframes tb-retire-drain {
+    from {
+      transform: scaleX(1);
+    }
+    to {
+      transform: scaleX(0);
+    }
+  }
+
+  .tb-card.is-leaving {
+    opacity: 0;
+    transform: translateX(18px) scale(0.985);
+    max-height: 0 !important;
+    padding-top: 0;
+    padding-bottom: 0;
+    margin-bottom: -0.9rem;
+    border-width: 0;
+    pointer-events: none;
+    overflow: hidden;
+    transition:
+      opacity 0.36s cubic-bezier(0.22, 1, 0.36, 1),
+      transform 0.36s cubic-bezier(0.22, 1, 0.36, 1),
+      max-height 0.42s cubic-bezier(0.22, 1, 0.36, 1),
+      padding 0.42s cubic-bezier(0.22, 1, 0.36, 1),
+      margin-bottom 0.42s cubic-bezier(0.22, 1, 0.36, 1),
+      border-width 0.3s ease;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .tb-card.is-retiring::before {
+      animation: none;
+    }
+
+    .tb-empty:not([hidden]) {
+      animation: none;
+    }
+
+    .tb-card.is-leaving {
+      transform: none;
+      transition: opacity 0.15s ease;
+    }
+  }
+
+  .tb-card[hidden],
+  .tb-empty[hidden],
+  .tb-more-bar[hidden],
+  .tb-feedback[hidden],
+  .tb-expl[hidden],
+  .tb-reset-btn[hidden],
+  .tb-reset-filters[hidden] {
+    display: none;
+  }
+
+  .tb-card.is-solved {
+    border-color: var(--ok);
+    background: color-mix(in srgb, var(--ok) 6%, var(--panel-2));
+  }
+
+  .tb-card.is-err {
+    border-color: var(--err);
+  }
+
+  .tb-card.is-focused-task {
+    outline: 3px solid var(--accent);
+    outline-offset: 2px;
+  }
+
+  .tb-card-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 0.55rem;
+    flex-wrap: wrap;
+    min-width: 0;
+  }
+
+  .tb-card-tags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.38rem;
+    align-items: center;
+    min-width: 0;
+  }
+
+  .tb-card-tags .chip {
+    font-size: 0.75rem;
+    white-space: nowrap;
+  }
+
+  .diff-base {
+    border-color: var(--ok);
+    color: var(--ok);
+  }
+
+  .diff-mid {
+    border-color: var(--accent-2);
+    color: var(--accent-2);
+  }
+
+  .diff-olymp {
+    border-color: var(--accent-ink);
+    color: var(--accent-ink);
+  }
+
+  .tb-card.is-solved .tb-state-pill {
+    border-color: var(--ok);
+    color: var(--ok);
+  }
+
+  .tb-card.is-err .tb-state-pill {
+    border-color: var(--err);
+    color: var(--err);
+  }
+
+  .tb-bm-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    padding: 0.28rem 0.62rem;
+    border: var(--border-subtle);
+    background: var(--panel);
+    color: var(--fg);
+    font-family: var(--font-body);
+    font-size: 0.82rem;
+    font-weight: 600;
+    letter-spacing: 0.01em;
+    line-height: 1.2;
+    box-shadow: var(--shadow-sm);
+    transition: transform 0.08s ease, box-shadow 0.08s ease;
+    cursor: pointer;
+    flex: none;
+  }
+
+  .tb-bm-btn:hover,
+  .tb-bm-btn.is-on {
+    color: var(--accent-ink);
+    border-color: var(--accent-ink);
+    background: var(--accent-soft);
+  }
+
+  .tb-bm-btn:hover {
+    transform: translate(-1px, -1px);
+    box-shadow: var(--shadow-hover);
+  }
+
+  .tb-title {
+    margin: 0;
+    font-family: var(--font-pixel);
+    font-size: 1.4rem;
+    line-height: 1.15;
+    overflow-wrap: anywhere;
+  }
+
+  .tb-prompt {
+    margin: 0;
+    font-size: 0.96rem;
+    line-height: 1.55;
+    overflow-wrap: anywhere;
+  }
+
+  .tb-opts {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.45rem;
+  }
+
+  .tb-opt {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.6rem;
+    width: 100%;
+    padding: 0.5rem 0.7rem;
+    border: 1.5px solid var(--line);
+    background: var(--panel);
+    color: var(--fg);
+    font: inherit;
+    font-size: 0.92rem;
+    line-height: 1.4;
+    text-align: left;
+    cursor: pointer;
+    min-width: 0;
+  }
+
+  .tb-opt:hover:not(:disabled) {
+    border-color: var(--accent-ink);
+    transform: translate(-1px, -1px);
+    box-shadow: var(--shadow-sm);
+  }
+
+  .tb-opt.is-correct {
+    border-color: var(--ok);
+    background: color-mix(in srgb, var(--ok) 14%, var(--panel));
+  }
+
+  .tb-opt.is-wrong {
+    border-color: var(--err);
+    background: color-mix(in srgb, var(--err) 12%, var(--panel));
+  }
+
+  .tb-opt-key {
+    display: grid;
+    place-items: center;
+    width: 1.45rem;
+    height: 1.45rem;
+    border: 1.5px solid var(--line);
+    background: var(--panel-2);
+    font-size: 0.76rem;
+    font-weight: 700;
+    flex: none;
+  }
+
+  .tb-opt.is-correct .tb-opt-key {
+    background: var(--ok);
+    border-color: var(--ok);
+    color: var(--on-ok);
+  }
+
+  .tb-opt.is-wrong .tb-opt-key {
+    background: var(--err);
+    border-color: var(--err);
+    color: var(--on-err);
+  }
+
+  .tb-opt-text {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .tb-num-form {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.55rem;
+  }
+
+  .tb-num-wrap {
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+    flex: 1 1 180px;
+    max-width: 17rem;
+    min-width: 0;
+  }
+
+  .tb-num-input {
+    flex: 1 1 auto;
+    min-width: 0;
+    width: 100%;
+    height: 2.3rem;
+    padding: 0.3rem 0.6rem;
+    border: 2px solid var(--line);
+    background: var(--panel);
+    color: var(--fg);
+    font-size: 0.92rem;
+  }
+
+  .tb-num-input:focus-visible {
+    outline: 2px dashed var(--accent);
+    outline-offset: 2px;
+    border-color: var(--accent);
+  }
+
+  .tb-unit {
+    font-size: 0.82rem;
+    flex: none;
+  }
+
+  .tb-hint {
+    font-size: 0.88rem;
+  }
+
+  .tb-hint summary {
+    cursor: pointer;
+    user-select: none;
+    font-size: 0.8rem;
+    min-height: 28px;
+    display: inline-flex;
+    align-items: center;
+  }
+
+  .tb-hint-body {
+    margin: 0.35rem 0 0;
+    padding: 0.45rem 0.65rem;
+    border-left: 3px solid var(--accent-2);
+    background: var(--panel);
+  }
+
+  .tb-feedback {
+    padding: 0.55rem 0.75rem;
+    border: 1.5px solid var(--line);
+    background: var(--panel);
+    display: grid;
+    gap: 0.3rem;
+  }
+
+  .tb-fb-status {
+    margin: 0;
+    font-size: 0.82rem;
+  }
+
+  .tb-fb-status.is-ok {
+    color: var(--ok);
+  }
+
+  .tb-fb-status.is-bad {
+    color: var(--err);
+  }
+
+  .tb-expl {
+    margin: 0;
+    font-size: 0.9rem;
+    line-height: 1.45;
+  }
+
+  .tb-card-foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.6rem;
+    flex-wrap: wrap;
+    padding-top: 0.2rem;
+    border-top: 1.5px dashed color-mix(in srgb, var(--line) 30%, transparent);
+    font-size: 0.78rem;
+  }
+
+  .tb-lesson-link {
+    text-decoration: none;
+    color: var(--accent-2);
+  }
+
+  .tb-lesson-link:hover {
+    text-decoration: underline;
+    color: var(--accent-ink);
+  }
+
+  .tb-no-lesson {
+    font-size: 0.76rem;
+  }
+
+  .tb-card-foot-actions {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+  }
+
+  .tb-reset-btn,
+  .tb-report-btn {
+    padding: 0;
+    border: 0;
+    background: none;
+    font: inherit;
+    cursor: pointer;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+
+  .tb-reset-btn:hover,
+  .tb-report-btn:hover {
+    color: var(--fg);
+  }
+
+  .tb-spotlight-dialog {
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--fg);
+    width: min(720px, calc(100vw - 1.5rem));
+    max-width: none;
+    max-height: calc(100dvh - 2rem);
+    margin: auto;
+    overflow: visible;
+  }
+
+  .tb-spotlight-dialog:modal {
+    overscroll-behavior: contain;
+  }
+
+  .tb-spotlight-dialog::backdrop {
+    background: var(--backdrop);
+    backdrop-filter: blur(4px);
+    overscroll-behavior: contain;
+  }
+
+  .tb-spot-box {
+    margin: 0;
+    max-height: calc(100dvh - 2rem);
+    display: flex;
+    flex-direction: column;
+  }
+
+  .tb-spot-close {
+    width: 32px;
+    height: 30px;
+    padding: 0;
+    border: 2px solid var(--line);
+    background: var(--panel);
+    color: var(--fg);
+    display: grid;
+    place-items: center;
+    cursor: pointer;
+  }
+
+  .tb-spot-close:hover {
+    background: var(--accent-bg);
+    color: var(--on-accent);
+  }
+
+  .tb-spot-body {
+    padding: 0.9rem;
+    overflow-y: auto;
+    display: grid;
+    gap: 0.75rem;
+  }
+
+  .tb-spot-slot {
+    min-width: 0;
+  }
+
+  .tb-spot-foot {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 0.55rem;
+    flex-wrap: wrap;
+  }
+
+  .tb-more-bar {
+    margin-top: 1rem;
+    padding-top: 0.9rem;
+    border-top: 2px dashed color-mix(in srgb, var(--line) 35%, transparent);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.85rem;
+    flex-wrap: wrap;
+  }
+
+  .tb-empty {
+    margin-top: 1rem;
+    padding: 1.6rem 1.25rem;
+    border: 2px dashed var(--line);
+    background: color-mix(in srgb, var(--panel-2) 60%, transparent);
+    text-align: center;
+    display: grid;
+    justify-items: center;
+    gap: 0.75rem;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .tb-empty:not([hidden]), .tb-test-banner:not([hidden]) {
+      animation: tb-empty-in 0.32s var(--ease-spring) both;
+    }
+  }
+
+  @keyframes tb-empty-in {
+    from {
+      opacity: 0;
+      transform: translateY(6px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+
+  .tb-empty-mascot {
+    width: min(192px, 100%);
+  }
+
+  .tb-empty-text {
+    margin: 0;
+    color: var(--fg);
+    font-size: 0.96rem;
+    line-height: 1.45;
+    max-width: 38ch;
+  }
+
+  .btn-xs {
+    font-family: var(--font-body);
+    font-size: 0.85rem;
+    font-weight: 600;
+    line-height: 1.25;
+    padding: 0.35rem 0.72rem;
+    min-height: 36px;
+  }
+
+  @media (max-width: 960px) {
+    .tb-controls-left {
+      width: 100%;
+    }
+
+    .tb-search-wrap {
+      flex: 1 1 100%;
+      max-width: none;
+    }
+  }
+
+  @media (max-width: 640px) {
+    .tb-act-full {
+      display: none;
+    }
+
+    .tb-act-short {
+      display: inline;
+    }
+
+    .tb-top-actions {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      align-items: stretch;
+      gap: 0.4rem;
+      width: 100%;
+    }
+
+    .tb-top-actions > a.btn {
+      grid-column: 1 / -1;
+    }
+
+    .tb-top-actions > .btn {
+      justify-content: center;
+      text-align: center;
+      min-height: 44px;
+      font-size: 0.85rem;
+      line-height: 1.2;
+      padding: 0.35rem 0.5rem;
+      gap: 0.28rem;
+    }
+
+    .tb-empty {
+      padding: 1.35rem 1rem;
+    }
+
+    .tb-empty-mascot {
+      width: 144px;
+    }
+
+    .tb-controls-left {
+      display: flex;
+      flex-direction: column;
+      align-items: stretch;
+      gap: 0.5rem;
+      width: 100%;
+    }
+
+    .tb-search-row {
+      display: flex;
+      align-items: stretch;
+      gap: 0.45rem;
+      width: 100%;
+      order: -1;
+    }
+
+    .tb-search-wrap {
+      flex: 1 1 auto;
+      max-width: none;
+    }
+
+    .tb-search {
+      min-height: 44px;
+      height: 44px;
+      font-size: 1rem;
+    }
+
+    .tb-filter-toggle {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 0.35rem;
+      flex: none;
+      min-height: 44px;
+      padding: 0.3rem 0.65rem;
+      font-size: 0.88rem;
+      white-space: nowrap;
+    }
+
+    .tb-filter-toggle[aria-expanded='true'],
+    .tb-filter-toggle.has-active {
+      border-color: var(--accent-ink);
+      background: var(--accent-soft);
+      color: var(--accent-ink);
+    }
+
+    .tb-filter-badge {
+      display: inline-grid;
+      place-items: center;
+      min-width: 1.25rem;
+      height: 1.25rem;
+      padding: 0 0.25rem;
+      background: var(--accent-bg);
+      color: var(--on-accent);
+      font-size: 0.72rem;
+      font-weight: 700;
+    }
+
+    .tb-filters:not(.is-open) .tb-selects {
+      display: none;
+    }
+
+    .tb-selects {
+      width: 100%;
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 0.45rem;
+    }
+
+    .tb-dd.is-topic {
+      grid-column: 1 / -1;
+    }
+
+    .tb-dd.is-topic .tb-dd-trigger {
+      min-width: 0;
+    }
+
+    .tb-dd.is-topic .tb-dd-menu {
+      width: 100%;
+      max-width: 100%;
+    }
+
+    .tb-dd-trigger {
+      min-width: 0;
+      min-height: 44px;
+    }
+
+    .tb-num-input {
+      font-size: 1rem;
+    }
+  }
+
+  @media (max-width: 480px) {
+    .tb-card {
+      padding: 0.72rem 0.6rem;
+      gap: 0.65rem;
+    }
+
+    .tb-card .py-ed {
+      margin-inline: -0.2rem;
+    }
+  }
+
+  @media (pointer: coarse) {
+    .tb-root :is(.btn-xs, .tb-dd-trigger, .tb-dd-opt, .tb-bm-btn, .tb-opt, .tb-check-btn, .tb-skill-pill, .tb-reset-filters, .tb-report-btn, .tb-reset-btn) {
+      min-block-size: 44px;
+    }
+
+    .tb-hint summary {
+      min-block-size: 42px;
+    }
+
+    .tb-root :is(.tb-reset-filters, .tb-report-btn, .tb-reset-btn) {
+      display: inline-flex;
+      align-items: center;
+    }
+
+    .tb-win :global(.tb-test-dot) {
+      min-width: 44px;
+      height: 44px;
+    }
+
+    .tb-spot-close {
+      width: 44px;
+      height: 44px;
+    }
+
+    .tb-search,
+    .tb-num-input {
+      height: 44px;
+      font-size: 1rem;
+    }
+  }
+
+  .tb-code-badge {
+    border-color: color-mix(in srgb, var(--accent-2) 60%, var(--line));
+    color: var(--accent-2);
+  }
+
+  .tb-code-wrap {
+    display: grid;
+    gap: 0.55rem;
+    min-width: 0;
+  }
+
+  .tb-code-samples {
+    display: grid;
+    gap: 0.3rem;
+    padding: 0.5rem 0.65rem;
+    border: 1.5px dashed color-mix(in srgb, var(--line) 45%, transparent);
+    background: color-mix(in srgb, var(--panel-2) 70%, var(--bg));
+    min-width: 0;
+  }
+
+  .tb-code-sample {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0.35rem 0.55rem;
+    font-size: 0.84rem;
+    min-width: 0;
+  }
+
+  .tb-code-sample-code {
+    font-size: 0.84rem;
+    overflow-wrap: anywhere;
+  }
+
+  .tb-py-widget {
+    margin: 0;
+  }
+</style>

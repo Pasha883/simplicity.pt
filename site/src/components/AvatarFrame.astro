@@ -1,0 +1,54 @@
+---
+import type { AvatarFrameId } from '../lib/profile-cosmetics';
+
+interface Props {
+  frame?: AvatarFrameId;
+  size?: 'xs' | 'sm' | 'md' | 'lg';
+  avatarUrl?: string;
+  initial: string;
+  alt?: string;
+  imgId?: string;
+  fbId?: string;
+  imgClass?: string;
+  fbClass?: string;
+  wrapId?: string;
+  wrapClass?: string;
+}
+
+const {
+  frame = 'none',
+  size = 'md',
+  avatarUrl = '',
+  initial,
+  alt = '',
+  imgId,
+  fbId,
+  imgClass = '',
+  fbClass = '',
+  wrapId,
+  wrapClass = '',
+} = Astro.props;
+---
+
+<span
+  id={wrapId}
+  class:list={['af-wrap', `af-${size}`, wrapClass]}
+  data-frame={frame}
+  aria-hidden={alt ? undefined : 'true'}
+>
+  <span class="af-box">
+    <img
+      id={imgId}
+      src={avatarUrl || ''}
+      alt={alt}
+      width={size === 'lg' ? 78 : size === 'sm' ? 40 : size === 'xs' ? 22 : 64}
+      height={size === 'lg' ? 78 : size === 'sm' ? 40 : size === 'xs' ? 22 : 64}
+      class:list={['af-img', imgClass]}
+      referrerpolicy="no-referrer"
+      hidden={!avatarUrl}
+    />
+    <span id={fbId} class:list={['af-fb', fbClass]} hidden={Boolean(avatarUrl)}>
+      {initial}
+    </span>
+  </span>
+</span>

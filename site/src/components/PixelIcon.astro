@@ -1,0 +1,25 @@
+---
+import { pixelIcons, type PixelIconName } from '../lib/pixel-icons';
+import { iconSize } from '../lib/pixel-grid';
+
+interface Props {
+  name: PixelIconName;
+  size?: number;
+  class?: string;
+}
+const { name, size = 20, class: cls } = Astro.props;
+---
+
+<svg
+  class:list={['pixel-icon', cls]}
+  data-icon={name}
+  width={size}
+  height={size}
+  viewBox={`0 0 ${iconSize} ${iconSize}`}
+  shape-rendering="crispEdges"
+  fill="currentColor"
+  aria-hidden="true"
+  focusable="false"
+>
+  <path d={pixelIcons[name]} />
+</svg>

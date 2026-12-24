@@ -1,0 +1,192 @@
+---
+// «Оцените урок»: пиксельное сердечко и разбитое сердечко.
+// Публично показываем только число лайков, дизлайки видно в админке (в статистике).
+import PixelIcon from './PixelIcon.astro';
+import { voteCounts } from '../lib/stats';
+import { LINKS } from '../lib/site';
+
+interface Props {
+  course: string;
+  lesson: string;
+}
+const { course, lesson } = Astro.props;
+const { likes } = voteCounts(`${course}/${lesson}`);
+---
+
+<section class="rate" data-course={course} data-lesson={lesson} data-tg={LINKS.channel} aria-label="Оценка урока">
+  <span class="rate-q">Оцените урок</span>
+  <div class="rate-btns">
+    <button class="rate-btn like" type="button" data-v="1" aria-pressed="false" title="Понравилось">
+      <PixelIcon name="heart" size={22} />
+      <span class="n">{likes > 0 ? likes : ''}</span>
+    </button>
+    <button class="rate-btn dislike" type="button" data-v="-1" aria-pressed="false" title="Не понравилось">
+      <PixelIcon name="heartbreak" size={22} />
+    </button>
+  </div>
+  <span class="rate-thanks" aria-live="polite"></span>
+</section>
+
+<script>
+  document.querySelectorAll<HTMLElement>('.rate').forEach((box) => {
+    const key = `${box.dataset.course}/${box.dataset.lesson}`;
+    const btns = [...box.querySelectorAll<HTMLButtonElement>('.rate-btn')];
+    const likeN = box.querySelector<HTMLElement>('.like .n')!;
+    const thanks = box.querySelector<HTMLElement>('.rate-thanks')!;
+    let voter = localStorage.getItem('voter');
+    if (!voter) {
+      voter = crypto.randomUUID();
+      localStorage.setItem('voter', voter);
+    }
+    let current = Number(localStorage.getItem('vote:' + key) ?? 0);
+    const paint = () => btns.forEach((b) => b.setAttribute('aria-pressed', String(Number(b.dataset.v) === current)));
+    paint();
+
+    btns.forEach((b) =>
+      b.addEventListener('click', async () => {
+        const v = Number(b.dataset.v);
+        const next = current === v ? 0 : v; // повторный клик снимает голос
+        const prev = current;
+        current = next;
+        paint();
+        b.classList.remove('pop');
+        void b.offsetWidth;
+        if (next) b.classList.add('pop');
+        try {
+          const res = await fetch('/api/vote', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ course: box.dataset.course, lesson: box.dataset.lesson, voter, value: next }),
+          });
+          if (!res.ok) throw new Error();
+          const { likes } = await res.json();
+          likeN.textContent = likes > 0 ? String(likes) : '';
+          if (next) localStorage.setItem('vote:' + key, String(next));
+          else localStorage.removeItem('vote:' + key);
+          thanks.textContent = next === 1 ? 'Спасибо! ♥' : '';
+          if (next === -1) {
+            const a = Object.assign(document.createElement('a'), { href: box.dataset.tg!, target: '_blank', rel: 'noopener', textContent: 'Telegram' });
+            thanks.replaceChildren('Спасибо, учту! Можно написать в ', a, ', что не так');
+          }
+        } catch {
+          current = prev;
+          paint();
+          thanks.textContent = 'Не получилось отправить, попробуйте ещё раз';
+        }
+      }),
+    );
+  });
+</script>
+
+<style>
+  .rate {
+    margin-top: 2.25rem;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.75rem 1.25rem;
+    padding: 1rem 1.25rem;
+    border: var(--border-default);
+    background: var(--panel);
+  }
+
+  .rate-q {
+    font-family: var(--font-pixel);
+    font-weight: 700;
+    font-size: 1.6rem;
+    line-height: 1;
+  }
+
+  /* кнопки прижаты к правому краю коробки, «спасибо» между надписью и кнопками */
+  .rate-btns {
+    display: flex;
+    gap: 0.6rem;
+    margin-left: auto;
+    order: 2;
+  }
+
+  .rate-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45rem;
+    min-width: 3.2rem;
+    height: 2.9rem;
+    padding: 0 0.8rem;
+    justify-content: center;
+    border: 2px solid var(--line);
+    background: var(--panel);
+    color: var(--muted);
+    box-shadow: var(--shadow-sm);
+    cursor: pointer;
+    font-family: var(--font-pixel);
+    font-weight: 700;
+    font-size: 1.3rem;
+    transition: transform 0.08s;
+  }
+
+  .rate-btn svg {
+    display: block;
+  }
+
+  .rate-thanks:empty {
+    display: none;
+  }
+
+  .rate-thanks a {
+    color: var(--accent-ink);
+  }
+
+  .rate-btn .n:empty {
+    display: none;
+  }
+
+  .rate-btn:hover {
+    transform: translate(-1px, -1px);
+  }
+
+  .like:hover,
+  .like[aria-pressed='true'] {
+    color: var(--accent-ink);
+  }
+
+  .like[aria-pressed='true'] {
+    background: var(--accent-soft);
+    border-color: var(--accent-ink);
+  }
+
+  .dislike:hover {
+    color: var(--fg);
+  }
+
+  .dislike[aria-pressed='true'] {
+    background: var(--fg);
+    color: var(--bg);
+  }
+
+  /* «спасибо» — отдельной строкой под кнопками, чтобы блок не разъезжался */
+  .rate-thanks {
+    order: 3;
+    flex-basis: 100%;
+    text-align: right;
+    font-family: var(--font-pixel);
+    font-size: 1.15rem;
+    color: var(--muted);
+  }
+
+  /* пиксельный «прыжок» сердечка при нажатии */
+  .pop svg {
+    animation: pop 0.35s steps(4);
+  }
+
+  @keyframes pop {
+    0% {
+      transform: scale(1);
+    }
+    40% {
+      transform: scale(1.45) translateY(-2px);
+    }
+    100% {
+      transform: scale(1);
+    }
+  }
+</style>

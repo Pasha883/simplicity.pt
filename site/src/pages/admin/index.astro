@@ -1,0 +1,402 @@
+---
+import Admin from '../../layouts/Admin.astro';
+import PixelIcon from '../../components/PixelIcon.astro';
+import { getCourses, formatDate, formatPublishAt } from '../../lib/content';
+import { listReports } from '../../lib/reports';
+
+const courses = await getCourses({ drafts: true });
+const openReportsCount = listReports().filter((r) => r.status === 'open').length;
+
+const totalLessons = courses.reduce((sum, c) => sum + c.lessons.length, 0);
+const publishedCount = courses.reduce(
+  (sum, c) => sum + c.lessons.filter((l) => !l.draft && !l.scheduled).length,
+  0,
+);
+const scheduledLessons = courses
+  .flatMap((c) => c.lessons.filter((l) => !l.draft && l.scheduled))
+  .sort((a, b) => (a.publishAt ?? '').localeCompare(b.publishAt ?? ''));
+const nextScheduled = scheduledLessons[0];
+const draftCount = totalLessons - publishedCount - scheduledLessons.length;
+---
+
+<Admin title="Уроки и курсы" active="lessons">
+  <div class="adm-head">
+    <div class="adm-head-copy">
+      <span class="adm-kicker mono">Управление контентом</span>
+      <h1>Уроки и курсы</h1>
+      <p class="adm-head-sub">
+        {courses.length} курса · {totalLessons} материалов в базе
+      </p>
+    </div>
+    <div class="adm-head-actions">
+      <a class="btn small" href="/admin/course">
+        <PixelIcon name="plus" size={14} /> Курс
+      </a>
+      <a class="btn small primary" href="/admin/import">
+        <PixelIcon name="upload" size={16} /> Импорт из Obsidian
+      </a>
+    </div>
+  </div>
+
+  <div class="adm-kpis">
+    <div class="adm-kpi">
+      <span class="adm-kpi-val">{courses.length}</span>
+      <span class="adm-kpi-lbl">Курса</span>
+      <span class="adm-kpi-sub">всего материалов: {totalLessons}</span>
+    </div>
+    <div class="adm-kpi">
+      <span class="adm-kpi-val">{publishedCount}</span>
+      <span class="adm-kpi-lbl">Опубликовано</span>
+      <span class="adm-kpi-sub">доступны на сайте сейчас</span>
+    </div>
+    <div class="adm-kpi">
+      <span class="adm-kpi-val">{scheduledLessons.length}</span>
+      <span class="adm-kpi-lbl">В очереди</span>
+      <span class="adm-kpi-sub">
+        {nextScheduled?.publishAt ? `ближайший ${formatPublishAt(nextScheduled.publishAt, { short: true })}` : 'запланированных нет'}
+      </span>
+    </div>
+    <div class="adm-kpi">
+      <span class="adm-kpi-val">{draftCount}</span>
+      <span class="adm-kpi-lbl">Черновики</span>
+      <span class="adm-kpi-sub">видны только в админке</span>
+    </div>
+  </div>
+
+  {
+    openReportsCount > 0 && (
+      <a href="/admin/stats#reports" class="adm-alert is-warn adm-reports-banner">
+        <span class="adm-reports-copy">
+          <PixelIcon name="warn" size={16} />
+          <span>Открытых сообщений об опечатках: <b>{openReportsCount}</b></span>
+        </span>
+        <span class="mono small">Открыть в статистике →</span>
+      </a>
+    )
+  }
+
+  <div class="adm-filter-bar">
+    <div class="adm-search-wrap">
+      <span class="adm-search-ico" aria-hidden="true">
+        <PixelIcon name="search" size={15} />
+      </span>
+      <input
+        id="adm-lesson-search"
+        type="search"
+        class="adm-input"
+        placeholder="Найти урок по названию, метке или slug…"
+        aria-label="Поиск уроков"
+        autocomplete="off"
+      />
+    </div>
+
+    <div class="adm-pill-row" role="group" aria-label="Фильтр по статусу">
+      <button type="button" class="adm-pill is-active" data-filter-status="all" aria-pressed="true">Все</button>
+      <button type="button" class="adm-pill" data-filter-status="published" aria-pressed="false">Опубликованные</button>
+      <button type="button" class="adm-pill" data-filter-status="scheduled" aria-pressed="false">В очереди</button>
+      <button type="button" class="adm-pill" data-filter-status="draft" aria-pressed="false">Черновики</button>
+    </div>
+
+    {
+      courses.length > 1 && (
+        <div class="adm-pill-row adm-course-jumps" aria-label="Перейти к курсу">
+          {courses.map((c) => (
+            <a class="adm-pill mono" href={`#course-${c.slug}`}>
+              {c.slug}
+            </a>
+          ))}
+        </div>
+      )
+    }
+  </div>
+
+  <div id="adm-filter-empty" class="adm-card" hidden>
+    <div class="adm-card-body adm-empty-filter">
+      <p class="muted">По текущему фильтру уроков не нашлось.</p>
+      <button type="button" class="btn xs" id="adm-filter-reset">Сбросить фильтр</button>
+    </div>
+  </div>
+
+  <div class="adm-stack">
+    {
+      courses.map((c) => {
+        const queued = c.lessons
+          .filter((l) => !l.draft && l.scheduled)
+          .sort((a, b) => (a.publishAt ?? '').localeCompare(b.publishAt ?? ''));
+        const nextQueued = queued[0];
+        return (
+          <section class="adm-card" id={`course-${c.slug}`} data-course-card data-has-lessons={c.lessons.length > 0 ? '1' : '0'}>
+            <div class="adm-card-head">
+              <div class="adm-course-head-info">
+                <div class="adm-course-title-row">
+                  <h2 class="adm-card-title">{c.title}</h2>
+                  <span class="adm-badge mono">/{c.slug}</span>
+                  <span class="adm-card-sub">{c.lessons.length} уроков</span>
+                </div>
+                {queued.length > 0 && nextQueued?.publishAt && (
+                  <div class="adm-course-queue">
+                    <span class="adm-badge is-sched">
+                      Автовыкладка: {queued.length} · ближайший {formatPublishAt(nextQueued.publishAt, { short: true })} ({nextQueued.label})
+                    </span>
+                  </div>
+                )}
+              </div>
+              <div class="adm-head-actions">
+                <a class="btn xs primary" href={`/admin/edit?course=${c.slug}`}>
+                  <PixelIcon name="plus" size={12} /> Урок
+                </a>
+                <a class="btn xs" href={`/admin/course?slug=${c.slug}`}>
+                  Курс
+                </a>
+                <a
+                  class="adm-icon-btn"
+                  href={`/courses/${c.slug}`}
+                  target="_blank"
+                  rel="noopener"
+                  title="Открыть курс на сайте"
+                  aria-label="Открыть курс на сайте"
+                >
+                  <PixelIcon name="ext" size={15} />
+                </a>
+                <button type="button" class="adm-fold-btn" data-fold-btn aria-expanded="true">
+                  <span data-fold-lbl>Свернуть</span>
+                  <span class="adm-fold-ico" aria-hidden="true">
+                    <PixelIcon name="up" size={11} />
+                  </span>
+                </button>
+              </div>
+            </div>
+
+            {c.lessons.length === 0 ? (
+              <div class="adm-card-body" data-fold-body>
+                <p class="muted" style="margin:0">
+                  Пока пусто. Создай урок вручную или загрузи .md из Obsidian.
+                </p>
+              </div>
+            ) : (
+              <div class="adm-scroll-box" data-fold-body>
+                <div class="adm-lesson-list">
+                  {c.lessons.map((l, i) => {
+                    const statusKind = l.draft ? 'draft' : l.scheduled ? 'scheduled' : 'published';
+                    const searchText = `${l.label || ''} ${l.plain} ${l.slug} ${c.slug}`.toLowerCase();
+                    return (
+                      <div class="adm-lesson-row" data-lesson-row data-status={statusKind} data-q={searchText}>
+                        <span class="adm-badge">{l.label || l.slug}</span>
+
+                        <div class="adm-lesson-main">
+                          <a
+                            class="adm-lesson-title"
+                            href={`/admin/edit?course=${c.slug}&lesson=${l.slug}`}
+                            set:html={l.titleHtml}
+                          />
+                          <div class="adm-lesson-meta mono">
+                            /{c.slug}/{l.slug} · {formatDate(l.date)} · {l.minutes} мин
+                          </div>
+                        </div>
+
+                        <div class="adm-lesson-status">
+                          {l.draft ? (
+                            <span class="adm-badge is-draft">черновик</span>
+                          ) : l.scheduled ? (
+                            <span class="adm-badge is-sched">выйдет {formatPublishAt(l.publishAt, { short: true })}</span>
+                          ) : (
+                            <span class="adm-badge is-ok">на сайте</span>
+                          )}
+                        </div>
+
+                        <div class="adm-lesson-actions">
+                          <button
+                            class="adm-icon-btn"
+                            type="button"
+                            data-move={`${c.slug}/${l.slug}`}
+                            data-dir="-1"
+                            disabled={i === 0}
+                            title="Выше"
+                            aria-label="Переместить урок выше"
+                          >
+                            <PixelIcon name="up" size={15} />
+                          </button>
+                          <button
+                            class="adm-icon-btn"
+                            type="button"
+                            data-move={`${c.slug}/${l.slug}`}
+                            data-dir="1"
+                            disabled={i === c.lessons.length - 1}
+                            title="Ниже"
+                            aria-label="Переместить урок ниже"
+                          >
+                            <PixelIcon name="down" size={15} />
+                          </button>
+                          <a
+                            class="adm-icon-btn"
+                            href={`/admin/edit?course=${c.slug}&lesson=${l.slug}`}
+                            title="Редактировать"
+                            aria-label="Редактировать урок"
+                          >
+                            <PixelIcon name="edit" size={16} />
+                          </a>
+                          <a
+                            class="adm-icon-btn"
+                            href={`/courses/${c.slug}/${l.slug}`}
+                            target="_blank"
+                            rel="noopener"
+                            title="Открыть на сайте"
+                            aria-label="Открыть урок на сайте"
+                          >
+                            <PixelIcon name="ext" size={15} />
+                          </a>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+          </section>
+        );
+      })
+    }
+  </div>
+</Admin>
+
+<script>
+  document.querySelectorAll<HTMLButtonElement>('[data-move]').forEach((b) =>
+    b.addEventListener('click', async () => {
+      b.disabled = true;
+      const [course, slug] = b.dataset.move!.split('/');
+      const res = await fetch('/admin/api/reorder', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ course, slug, dir: Number(b.dataset.dir) }),
+      });
+      if (res.ok) location.reload();
+      else {
+        b.disabled = false;
+        (window as any).toast(await res.text(), 'err');
+      }
+    }),
+  );
+
+  const searchInput = document.getElementById('adm-lesson-search') as HTMLInputElement | null;
+  const statusPills = document.querySelectorAll<HTMLButtonElement>('[data-filter-status]');
+  const courseCards = document.querySelectorAll<HTMLElement>('[data-course-card]');
+  const emptyState = document.getElementById('adm-filter-empty');
+  const resetBtn = document.getElementById('adm-filter-reset');
+  let activeStatus = 'all';
+
+  const applyFilter = () => {
+    const q = (searchInput?.value ?? '').trim().toLowerCase();
+    const hasFilter = Boolean(q) || activeStatus !== 'all';
+    let visibleRowsTotal = 0;
+
+    courseCards.forEach((card) => {
+      const hasLessons = card.dataset.hasLessons === '1';
+      if (!hasLessons) {
+        card.hidden = hasFilter;
+        return;
+      }
+      const rows = card.querySelectorAll<HTMLElement>('[data-lesson-row]');
+      let cardVisible = 0;
+      rows.forEach((row) => {
+        const statusOk = activeStatus === 'all' || row.dataset.status === activeStatus;
+        const queryOk = !q || (row.dataset.q ?? '').includes(q);
+        const show = statusOk && queryOk;
+        row.hidden = !show;
+        if (show) {
+          cardVisible += 1;
+          visibleRowsTotal += 1;
+        }
+      });
+      card.hidden = hasFilter && cardVisible === 0;
+      if (hasFilter && cardVisible > 0 && card.classList.contains('is-collapsed')) {
+        card.classList.remove('is-collapsed');
+        const foldBody = card.querySelector('[data-fold-body]');
+        if (foldBody instanceof HTMLElement) foldBody.hidden = false;
+        const foldBtn = card.querySelector('[data-fold-btn]');
+        if (foldBtn) foldBtn.setAttribute('aria-expanded', 'true');
+        const foldLbl = card.querySelector('[data-fold-lbl]');
+        if (foldLbl) foldLbl.textContent = 'Свернуть';
+      }
+    });
+
+    if (emptyState) {
+      emptyState.hidden = !hasFilter || visibleRowsTotal > 0;
+    }
+  };
+
+  searchInput?.addEventListener('input', applyFilter);
+
+  statusPills.forEach((btn) => {
+    btn.addEventListener('click', () => {
+      activeStatus = btn.dataset.filterStatus || 'all';
+      statusPills.forEach((p) => {
+        const on = p === btn;
+        p.classList.toggle('is-active', on);
+        p.setAttribute('aria-pressed', String(on));
+      });
+      applyFilter();
+    });
+  });
+
+  resetBtn?.addEventListener('click', () => {
+    if (searchInput) searchInput.value = '';
+    activeStatus = 'all';
+    statusPills.forEach((p) => {
+      const on = p.dataset.filterStatus === 'all';
+      p.classList.toggle('is-active', on);
+      p.setAttribute('aria-pressed', String(on));
+    });
+    applyFilter();
+  });
+</script>
+
+<style>
+  .adm-reports-banner {
+    margin-bottom: 1.25rem;
+    text-decoration: none;
+    color: var(--fg);
+  }
+
+  .adm-reports-banner:hover {
+    border-color: var(--accent);
+  }
+
+  .adm-reports-copy {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+  }
+
+  .adm-course-jumps {
+    flex-basis: 100%;
+    padding-top: 0.15rem;
+    border-top: var(--border-subtle);
+  }
+
+  .adm-course-head-info {
+    display: grid;
+    gap: 0.35rem;
+    min-width: 0;
+    flex: 1 1 260px;
+  }
+
+  .adm-course-title-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.45rem 0.65rem;
+    min-width: 0;
+  }
+
+  .adm-empty-filter {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+  }
+
+  .adm-empty-filter p {
+    margin: 0;
+  }
+</style>

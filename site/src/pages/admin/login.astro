@@ -1,0 +1,103 @@
+---
+import Admin from '../../layouts/Admin.astro';
+import { adminConfigured } from '../../lib/auth';
+
+if (Astro.locals.isAdmin) return Astro.redirect('/admin');
+const configured = adminConfigured();
+const error = Astro.url.searchParams.get('error');
+const next = Astro.url.searchParams.get('next') ?? '/admin';
+const messages: Record<string, string> = {
+  wrong: 'Неверный пароль',
+  blocked: 'Слишком много попыток. Подожди 15 минут.',
+};
+---
+
+<Admin title="Вход" bare>
+  <div class="adm-login">
+    <a class="logo adm-login-brand" href="/">
+      <span class="star" aria-hidden="true">★</span>
+      <span>simplicity.pt</span>
+    </a>
+
+    <section class="adm-card">
+      <div class="adm-card-head">
+        <h1 class="adm-login-title">Вход в админку</h1>
+        <span class="adm-badge mono">admin</span>
+      </div>
+
+      <div class="adm-card-body">
+        {
+          configured ? (
+            <form method="post" action="/admin/api/login" class="adm-form-grid">
+              <input type="hidden" name="next" value={next} />
+              <label class="adm-field">
+                <span>Пароль администратора</span>
+                <input
+                  class="adm-input"
+                  type="password"
+                  name="password"
+                  autocomplete="current-password"
+                  required
+                  autofocus
+                />
+              </label>
+              {error && <p class="adm-alert is-err" style="margin:0">{messages[error] ?? 'Ошибка'}</p>}
+              <button class="btn primary adm-login-btn" type="submit">
+                Войти →
+              </button>
+            </form>
+          ) : (
+            <div class="adm-form-grid">
+              <p style="margin:0">Пароль ещё не задан. В папке сайта выполни:</p>
+              <pre class="adm-cmd mono">npm run set-password</pre>
+              <p class="muted small" style="margin:0">и обнови эту страницу.</p>
+            </div>
+          )
+        }
+      </div>
+    </section>
+
+    <p class="adm-login-back">
+      <a href="/" class="adm-back">← Вернуться на сайт</a>
+    </p>
+  </div>
+</Admin>
+
+<style>
+  .adm-login {
+    width: min(400px, 100%);
+    margin: clamp(3rem, 12vh, 6rem) auto 0;
+    display: grid;
+    gap: 1rem;
+  }
+
+  .adm-login-brand {
+    justify-content: center;
+  }
+
+  .adm-login-title {
+    margin: 0;
+    font-family: var(--font-pixel);
+    font-weight: 700;
+    font-size: 1.55rem;
+    line-height: 1.1;
+  }
+
+  .adm-login-btn {
+    width: 100%;
+    justify-content: center;
+  }
+
+  .adm-cmd {
+    margin: 0;
+    background: var(--panel-2);
+    border: var(--border-default);
+    padding: 0.6rem 0.75rem;
+    overflow-x: auto;
+  }
+
+  .adm-login-back {
+    margin: 0;
+    text-align: center;
+  }
+</style>

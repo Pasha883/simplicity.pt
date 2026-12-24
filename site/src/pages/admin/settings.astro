@@ -1,0 +1,65 @@
+---
+import Admin from '../../layouts/Admin.astro';
+import PixelIcon from '../../components/PixelIcon.astro';
+import { getSettings } from '../../lib/store';
+
+const { ticker } = getSettings();
+---
+
+<Admin title="Настройки" active="settings">
+  <div class="adm-narrow">
+    <div class="adm-head">
+      <div class="adm-head-copy">
+        <span class="adm-kicker mono">Конфигурация сайта</span>
+        <h1>Настройки</h1>
+      </div>
+    </div>
+
+    <section class="adm-card">
+      <div class="adm-card-head">
+        <h2 class="adm-card-title">Бегущая строка на главной</h2>
+        <span class="adm-badge mono">ticker.cfg</span>
+      </div>
+
+      <form id="form" class="adm-card-body adm-form-grid">
+        <label class="adm-check">
+          <input type="checkbox" name="showLatest" checked={ticker.showLatest} />
+          <span>Первым пунктом показывать «Новый урок: …» (самый свежий опубликованный урок)</span>
+        </label>
+
+        <label class="adm-field">
+          <span>Пункты строки</span>
+          <textarea class="adm-textarea" name="items" rows="6">{ticker.items.join('\n')}</textarea>
+          <small>
+            Один пункт на строку, звёздочки ★ между ними ставятся сами. Можно ссылки: [текст](https://...) или
+            [текст](/courses/...), а также **жирный**, *курсив*, ~~зачёркнутый~~. Пустой список и выключенная галочка = строка скрыта.
+          </small>
+        </label>
+
+        <div class="adm-form-actions">
+          <button class="btn small primary" type="submit">Сохранить</button>
+          <a class="btn small" href="/" target="_blank" rel="noopener">
+            <PixelIcon name="ext" size={14} /> Посмотреть на сайте
+          </a>
+        </div>
+      </form>
+    </section>
+  </div>
+</Admin>
+
+<script is:inline>
+  const form = document.getElementById('form');
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const res = await fetch('/admin/api/settings', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        showLatest: form.elements.showLatest.checked,
+        items: form.elements.items.value.split('\n'),
+      }),
+    });
+    if (res.ok) window.toast('Сохранено ✓');
+    else window.toast(await res.text(), 'err');
+  });
+</script>

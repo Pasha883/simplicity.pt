@@ -1,0 +1,389 @@
+---
+import PixelIcon from './PixelIcon.astro';
+import type { UserSessionSummary } from '../lib/user-auth';
+
+interface Props {
+  user: UserSessionSummary | null;
+  verifyCode?: string;
+}
+
+const { user, verifyCode = '' } = Astro.props;
+const defaultUrl = 'https://www.kaggle.com/competitions';
+---
+
+<dialog id="kaggle-link-dialog" class="sp-dlg kgl-dlg" closedby="any" aria-labelledby="kgl-dlg-title">
+  <div class="win kgl-dlg-win">
+    <div class="win-bar">
+      <span class="win-title" id="kgl-dlg-title">Привязка Kaggle</span>
+      <button type="button" class="kgl-dlg-close" id="kgl-dlg-close" aria-label="Закрыть">
+        <PixelIcon name="close" size={11} />
+      </button>
+    </div>
+    <div
+      class="win-body kgl-dlg-body"
+      id="kgl-dlg-root"
+      data-auth={user ? '1' : '0'}
+      data-kaggle-linked={user?.kaggle ? '1' : '0'}
+    >
+      {user ? (
+        <>
+          <p class="kgl-dlg-lead">
+            Чтобы подтвердить, что профиль Kaggle ваш, добавьте на минуту проверочный код в имя профиля:
+          </p>
+
+          <div class="kgl-step-box">
+            <div class="kgl-step-line">
+              <span class="mono muted">1. Добавьте код в имя профиля (Display Name) на Kaggle:</span>
+              <div class="kgl-code-row">
+                <code class="kgl-dlg-code" id="kgl-dlg-code">{verifyCode}</code>
+                <button type="button" class="btn btn-xs" id="kgl-dlg-copy-btn">
+                  Скопировать код
+                </button>
+              </div>
+            </div>
+            <div class="kgl-step-line">
+              <a
+                href="https://www.kaggle.com/settings"
+                target="_blank"
+                rel="noopener noreferrer"
+                class="kgl-settings-link mono"
+              >
+                Открыть настройки профиля на Kaggle (Your Profile → Edit) ↗
+              </a>
+            </div>
+          </div>
+
+          <form id="kgl-dlg-form" class="kgl-dlg-form">
+            <label for="kgl-dlg-input" class="mono muted kgl-dlg-lbl">
+              2. Укажите ник или ссылку вашего профиля Kaggle
+            </label>
+            <input
+              id="kgl-dlg-input"
+              type="text"
+              name="username"
+              value={user.kaggle?.username || ''}
+              placeholder="например, gradient_fox или kaggle.com/gradient_fox"
+              autocomplete="off"
+              spellcheck="false"
+              required
+            />
+            <p id="kgl-dlg-msg" class="mono kgl-dlg-msg" role="status" hidden></p>
+            <div class="kgl-dlg-actions">
+              <button type="submit" id="kgl-dlg-submit" class="btn primary btn-sm">
+                <PixelIcon name="kaggle" size={14} />
+                <span id="kgl-dlg-submit-lbl">Проверить имя и перейти на Kaggle ↗</span>
+              </button>
+              <a
+                id="kgl-dlg-skip"
+                href={defaultUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                class="btn btn-sm"
+              >
+                Перейти без привязки →
+              </a>
+            </div>
+          </form>
+
+          <p class="kgl-dlg-hint mono muted">
+            После проверки прежнее имя на Kaggle можно сразу вернуть.
+          </p>
+        </>
+      ) : (
+        <>
+          <p class="kgl-dlg-lead">
+            Войдите в кабинет, чтобы привязать Kaggle и видеть свои результаты с обеих площадок в одной таблице.
+          </p>
+          <div class="kgl-dlg-actions">
+            <a href="/cabinet" class="btn primary btn-sm">
+              Войти и привязать Kaggle
+            </a>
+            <a
+              id="kgl-dlg-skip"
+              href={defaultUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              class="btn btn-sm"
+            >
+              Перейти на Kaggle без привязки →
+            </a>
+          </div>
+        </>
+      )}
+    </div>
+  </div>
+</dialog>
+
+<script>
+  (() => {
+    const dlg = document.getElementById('kaggle-link-dialog');
+    const root = document.getElementById('kgl-dlg-root');
+    const closeBtn = document.getElementById('kgl-dlg-close');
+    const skipLink = document.getElementById('kgl-dlg-skip');
+    const form = document.getElementById('kgl-dlg-form');
+    const input = document.getElementById('kgl-dlg-input');
+    const submitBtn = document.getElementById('kgl-dlg-submit');
+    const submitLbl = document.getElementById('kgl-dlg-submit-lbl');
+    const msgEl = document.getElementById('kgl-dlg-msg');
+    const copyBtn = document.getElementById('kgl-dlg-copy-btn');
+    const codeEl = document.getElementById('kgl-dlg-code');
+    if (!(dlg instanceof HTMLDialogElement) || !(root instanceof HTMLElement)) return;
+
+    let pendingUrl = 'https://www.kaggle.com/competitions';
+    let mode: 'launch' | 'linkOnly' = 'launch';
+
+    const showMsg = (text: string, state: '' | 'ok' | 'err' = '') => {
+      if (!(msgEl instanceof HTMLElement)) return;
+      msgEl.textContent = text;
+      msgEl.classList.remove('is-ok', 'is-err');
+      if (state === 'ok') msgEl.classList.add('is-ok');
+      if (state === 'err') msgEl.classList.add('is-err');
+      msgEl.hidden = !text;
+    };
+
+    const openDialog = (targetUrl?: string, dialogMode: 'launch' | 'linkOnly' = 'launch') => {
+      mode = dialogMode;
+      pendingUrl = targetUrl || 'https://www.kaggle.com/competitions';
+      if (skipLink instanceof HTMLAnchorElement) {
+        skipLink.href = pendingUrl;
+        skipLink.hidden = mode === 'linkOnly';
+      }
+      if (submitLbl) {
+        submitLbl.textContent =
+          mode === 'linkOnly' ? 'Проверить имя и привязать ✓' : 'Проверить имя и перейти на Kaggle ↗';
+      }
+      showMsg('');
+      dlg.showModal();
+      if (input instanceof HTMLInputElement) {
+        requestAnimationFrame(() => input.focus());
+      }
+    };
+
+    (window as unknown as { __spOpenKaggleLink?: typeof openDialog }).__spOpenKaggleLink = openDialog;
+
+    closeBtn?.addEventListener('click', () => dlg.close());
+    skipLink?.addEventListener('click', () => dlg.close());
+
+    copyBtn?.addEventListener('click', async () => {
+      if (!codeEl) return;
+      try {
+        await navigator.clipboard.writeText(codeEl.textContent || '');
+        copyBtn.textContent = 'Скопировано ✓';
+        setTimeout(() => {
+          copyBtn.textContent = 'Скопировать код';
+        }, 1800);
+      } catch {}
+    });
+
+    document.addEventListener('click', (e) => {
+      const target = e.target;
+      if (!(target instanceof Element)) return;
+      const trigger = target.closest('[data-kaggle-launch]');
+      if (!trigger) return;
+
+      const url = trigger.getAttribute('data-kaggle-url') || (trigger instanceof HTMLAnchorElement ? trigger.href : '');
+      const linked = root.dataset.kaggleLinked === '1';
+      if (linked) return;
+
+      e.preventDefault();
+      openDialog(url || 'https://www.kaggle.com/competitions', 'launch');
+    });
+
+    if (form instanceof HTMLFormElement && input instanceof HTMLInputElement) {
+      form.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const raw = input.value.trim();
+        if (!raw) {
+          showMsg('Укажите ник или ссылку kaggle.com/username', 'err');
+          return;
+        }
+        showMsg('Проверяю профиль на Kaggle…');
+        if (submitBtn instanceof HTMLButtonElement) submitBtn.disabled = true;
+        try {
+          const res = await fetch('/api/cabinet/kaggle', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ action: 'verify', username: raw }),
+          });
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok) {
+            throw new Error(data.error || 'Не удалось подтвердить профиль Kaggle');
+          }
+          root.dataset.kaggleLinked = '1';
+          const handle = data.user?.kaggle?.username || raw;
+          document.querySelectorAll<HTMLElement>('[data-kaggle-status-chip]').forEach((el) => {
+            el.textContent = `Kaggle: @${handle}`;
+            el.classList.add('is-linked');
+          });
+          document.querySelectorAll<HTMLElement>('[data-kaggle-bind-trigger]').forEach((btn) => {
+            btn.hidden = true;
+          });
+          if (mode === 'launch' && pendingUrl) {
+            window.open(pendingUrl, '_blank', 'noopener,noreferrer');
+          }
+          dlg.close();
+        } catch (err) {
+          showMsg(err instanceof Error ? err.message : 'Ошибка проверки профиля Kaggle', 'err');
+        } finally {
+          if (submitBtn instanceof HTMLButtonElement) submitBtn.disabled = false;
+        }
+      });
+    }
+  })();
+</script>
+
+<style>
+  .kgl-dlg {
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--fg);
+    width: min(530px, calc(100vw - 1.5rem));
+    max-width: none;
+    margin: auto;
+    overflow: visible;
+  }
+
+  .kgl-dlg::backdrop {
+    background: var(--backdrop);
+    backdrop-filter: blur(4px);
+  }
+
+  .kgl-dlg-win {
+    width: 100%;
+  }
+
+  .kgl-dlg-close {
+    width: 32px;
+    height: 30px;
+    padding: 0;
+    display: grid;
+    place-items: center;
+    background: var(--panel);
+    color: var(--fg);
+    border: 2px solid var(--line);
+    cursor: pointer;
+  }
+
+  .kgl-dlg-close:hover {
+    background: var(--accent-bg);
+    color: var(--on-accent);
+  }
+
+  .kgl-dlg-body {
+    display: grid;
+    gap: 0.85rem;
+  }
+
+  .kgl-dlg-lead {
+    margin: 0;
+    font-size: 0.94rem;
+    line-height: 1.48;
+  }
+
+  .kgl-step-box {
+    border: 1.5px solid var(--line);
+    background: var(--panel-2);
+    padding: 0.7rem 0.8rem;
+    display: grid;
+    gap: 0.55rem;
+  }
+
+  .kgl-step-line {
+    display: grid;
+    gap: 0.35rem;
+    font-size: 0.8rem;
+  }
+
+  .kgl-code-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+  }
+
+  .kgl-dlg-code {
+    font-family: var(--font-mono);
+    font-size: 0.95rem;
+    font-weight: 700;
+    padding: 0.25rem 0.55rem;
+    border: 1.5px solid var(--line);
+    background: var(--panel);
+    color: var(--accent-ink);
+    user-select: all;
+  }
+
+  .kgl-settings-link {
+    font-size: 0.78rem;
+    color: var(--accent-ink);
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+
+  .kgl-dlg-form {
+    display: grid;
+    gap: 0.5rem;
+  }
+
+  .kgl-dlg-lbl {
+    font-size: 0.8rem;
+  }
+
+  .kgl-dlg-form input {
+    width: 100%;
+    font: inherit;
+    font-family: var(--font-mono);
+    font-size: 0.92rem;
+    padding: 0.5rem 0.65rem;
+    border: 2px solid var(--line);
+    background: var(--panel-2);
+    color: var(--fg);
+    border-radius: 0;
+  }
+
+  .kgl-dlg-form input:focus-visible {
+    outline: 2px dashed var(--accent);
+    outline-offset: 2px;
+    border-color: var(--accent-ink);
+    background: var(--panel);
+  }
+
+  @media (pointer: coarse) {
+    .kgl-dlg-close {
+      width: 44px;
+      height: 44px;
+    }
+  }
+
+  .kgl-dlg-msg {
+    margin: 0;
+    font-size: 0.82rem;
+    line-height: 1.4;
+  }
+
+  .kgl-dlg-msg.is-err {
+    color: var(--err);
+  }
+
+  .kgl-dlg-msg.is-ok {
+    color: var(--ok);
+  }
+
+  .kgl-dlg-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.55rem;
+    margin-top: 0.2rem;
+  }
+
+  .kgl-dlg-actions [hidden],
+  .kgl-dlg-msg[hidden] {
+    display: none;
+  }
+
+  .kgl-dlg-hint {
+    margin: 0;
+    font-size: 0.76rem;
+    line-height: 1.4;
+  }
+</style>

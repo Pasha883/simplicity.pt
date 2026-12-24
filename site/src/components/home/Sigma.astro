@@ -1,0 +1,44 @@
+---
+import SigmaMascot from '../SigmaMascot.astro';
+---
+<div class="scene" aria-hidden="true">
+  <svg viewBox="0 0 120 84" shape-rendering="crispEdges">
+    <defs>
+      <path id="spark" d="M5 0h2v3h2v2h3v2H9v2H7v3H5V9H3V7H0V5h3V3h2z" />
+    </defs>
+    <path fill="none" stroke="var(--accent-2)" stroke-width="1.5" d="M4 64l20-19 18 7 28-29 17 6 22-21" />
+    <path fill="var(--accent-2)" d="M2 62h5v5H2zm19-20h6v6h-6zm86-37h5v5h-5z" />
+    <use href="#spark" x="9" y="21" fill="var(--accent-3)" />
+    <use href="#spark" x="99" y="40" fill="var(--accent)" />
+    <use href="#spark" x="32" y="5" fill="var(--accent)" transform="scale(.8)" />
+    <use href="#spark" x="113" y="78" fill="var(--accent-3)" transform="scale(.9)" />
+  </svg>
+  <span><SigmaMascot pose="point" /></span>
+</div>
+
+<style>
+  .scene {
+    position: relative;
+    aspect-ratio: 120 / 84;
+    isolation: isolate;
+  }
+  .scene::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    --grid: color-mix(in srgb, var(--accent-2) 20%, transparent);
+    background-image: linear-gradient(var(--grid) 1px, transparent 1px),
+      linear-gradient(90deg, var(--grid) 1px, transparent 1px);
+    background-size: 8.33% 11.9%;
+    mask-image: radial-gradient(ellipse at 50% 70%, black 30%, transparent 76%);
+  }
+  svg {
+    position: relative;
+    display: block;
+    width: 100%;
+  }
+  .scene > span {
+    position: absolute;
+    inset: auto 10% -5%;
+  }
+</style>

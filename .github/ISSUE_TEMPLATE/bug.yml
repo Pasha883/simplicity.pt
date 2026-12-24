@@ -1,0 +1,33 @@
+name: Ошибка на сайте
+description: Страница, тренажёр или другой элемент сайта работает неправильно
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Уберите из примеров и скриншотов пароли, токены, адреса почты и другие личные данные.
+  - type: input
+    id: page
+    attributes:
+      label: Где появилась ошибка?
+      description: Укажите ссылку или название страницы и номер задания.
+      placeholder: Тренажёр Pandas 100, задача 8
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Как повторить ошибку?
+      description: Опишите действия по порядку. Для ошибки в редакторе приложите минимальный пример кода.
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: Что произошло и какого результата вы ожидали?
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Устройство, браузер и тема сайта
+      placeholder: Windows 11, Firefox, Ночная сепия

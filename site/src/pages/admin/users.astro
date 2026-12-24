@@ -1,0 +1,917 @@
+---
+import Admin from '../../layouts/Admin.astro';
+import PixelIcon from '../../components/PixelIcon.astro';
+import AvatarFrame from '../../components/AvatarFrame.astro';
+import ProfileTitleBadge from '../../components/ProfileTitleBadge.astro';
+import { getCourses } from '../../lib/content';
+import {
+  AVATAR_FRAMES,
+  BANNER_MAP,
+  FRAME_MAP,
+  PROFILE_BANNERS,
+  PROFILE_TITLES,
+  RARITY_LABEL,
+  TITLE_MAP,
+} from '../../lib/profile-cosmetics';
+import { getSocialGraphForUser, isUserPublic, listAllSiteUsers, resolveUserAvatarUrl } from '../../lib/user-auth';
+import { computeUserFullStats } from '../../lib/user-stats';
+
+const courses = await getCourses({ drafts: true });
+const rawUsers = listAllSiteUsers();
+
+const rows = rawUsers
+  .map((user) => {
+    const uGraph = getSocialGraphForUser(user.id, rawUsers);
+    const stats = computeUserFullStats(user, courses, { mutualFriends: uGraph.mutualIds.size });
+    const avatarUrl = resolveUserAvatarUrl(user);
+    const initial = Array.from((user.displayName || user.username || '?').trim())[0]?.toUpperCase() || '?';
+    const isPublic = isUserPublic(user);
+    const grantedFrames = new Set(user.cosmetics?.grantedFrames ?? []);
+    const grantedTitles = new Set(user.cosmetics?.grantedTitles ?? []);
+    const grantedBanners = new Set(user.cosmetics?.grantedBanners ?? []);
+    const grantedCount = grantedFrames.size + grantedTitles.size + grantedBanners.size;
+    const activeCount =
+      (stats.activeCosmetics.frame !== 'none' ? 1 : 0) +
+      (stats.activeCosmetics.title !== 'none' ? 1 : 0) +
+      (stats.activeCosmetics.banner !== 'none' ? 1 : 0);
+
+    return {
+      user,
+      stats,
+      avatarUrl,
+      initial,
+      isPublic,
+      grantedFrames,
+      grantedTitles,
+      grantedBanners,
+      grantedCount,
+      activeCount,
+    };
+  })
+  .sort((a, b) => {
+    const xpDiff = b.stats.xpSummary.xp - a.stats.xpSummary.xp;
+    if (xpDiff !== 0) return xpDiff;
+    return a.user.username.localeCompare(b.user.username);
+  });
+
+const totalUsers = rows.length;
+const usersWithGrants = rows.filter((r) => r.grantedCount > 0).length;
+const usersWithActive = rows.filter((r) => r.activeCount > 0).length;
+const publicUsersCount = rows.filter((r) => r.isPublic).length;
+
+const framesCatalog = AVATAR_FRAMES.filter((f) => f.id !== 'none');
+const titlesCatalog = PROFILE_TITLES.filter((t) => t.id !== 'none');
+const bannersCatalog = PROFILE_BANNERS.filter((b) => b.id !== 'none');
+
+function getCosmeticState(id: string, activeId: string, granted: Set<string>, unlocked: Set<string>) {
+  const isActive = activeId === id;
+  const isGranted = granted.has(id);
+  const isUnlocked = unlocked.has(id);
+  if (isActive) return { text: 'надето', cls: 'is-ok', isActive, isGranted, isUnlocked };
+  if (isGranted) return { text: 'выдано', cls: 'is-ok', isActive, isGranted, isUnlocked };
+  if (isUnlocked) return { text: 'за прогресс', cls: 'is-sched', isActive, isGranted, isUnlocked };
+  return { text: 'закрыто', cls: 'is-muted', isActive, isGranted, isUnlocked };
+}
+---
+
+<Admin title="Пользователи" active="users">
+  <div class="adm-head">
+    <div class="adm-head-copy">
+      <span class="adm-kicker mono">Аккаунты и награды</span>
+      <h1>Пользователи</h1>
+      <p class="adm-head-sub">
+        {totalUsers} аккаунтов · выдача и управление рамками, титулами и фонами шапки
+      </p>
+    </div>
+    <div class="adm-head-actions">
+      <a class="btn small" href="/u" target="_blank" rel="noopener">
+        <PixelIcon name="ext" size={14} /> Каталог профилей
+      </a>
+    </div>
+  </div>
+
+  <div class="adm-kpis">
+    <div class="adm-kpi">
+      <span class="adm-kpi-val">{totalUsers}</span>
+      <span class="adm-kpi-lbl">Всего аккаунтов</span>
+      <span class="adm-kpi-sub">зарегистрированы на сайте</span>
+    </div>
+    <div class="adm-kpi">
+      <span class="adm-kpi-val" data-kpi-grants>{usersWithGrants}</span>
+      <span class="adm-kpi-lbl">С выданными наградами</span>
+      <span class="adm-kpi-sub">рамки, титулы или фоны</span>
+    </div>
+    <div class="adm-kpi">
+      <span class="adm-kpi-val" data-kpi-active>{usersWithActive}</span>
+      <span class="adm-kpi-lbl">С активной косметикой</span>
+      <span class="adm-kpi-sub">надето в профиле</span>
+    </div>
+    <div class="adm-kpi">
+      <span class="adm-kpi-val">{publicUsersCount}</span>
+      <span class="adm-kpi-lbl">Публичных профилей</span>
+      <span class="adm-kpi-sub">видны в списке /u</span>
+    </div>
+  </div>
+
+  <div class="adm-filter-bar adm-u-filter-bar">
+    <div class="adm-search-wrap">
+      <span class="adm-search-ico" aria-hidden="true">
+        <PixelIcon name="search" size={15} />
+      </span>
+      <input
+        id="adm-user-search"
+        type="search"
+        class="adm-input"
+        placeholder="Найти по @username, имени или Kaggle…"
+        aria-label="Поиск пользователей"
+        autocomplete="off"
+      />
+    </div>
+
+    <div class="adm-pill-row" role="group" aria-label="Фильтр пользователей">
+      <button type="button" class="adm-pill is-active" data-user-filter="all" aria-pressed="true">Все</button>
+      <button type="button" class="adm-pill" data-user-filter="granted" aria-pressed="false">С выданными</button>
+      <button type="button" class="adm-pill" data-user-filter="kaggle" aria-pressed="false">С Kaggle</button>
+      <button type="button" class="adm-pill" data-user-filter="private" aria-pressed="false">Приватные</button>
+    </div>
+
+    <label class="adm-check adm-u-equip-opt">
+      <input type="checkbox" id="adm-auto-equip" checked />
+      <span>Сразу надеть при выдаче</span>
+    </label>
+  </div>
+
+  <div id="adm-user-empty" class="adm-card" hidden={totalUsers > 0}>
+    <div class="adm-card-body adm-empty-filter">
+      <p class="muted">
+        {totalUsers === 0 ? 'Зарегистрированных пользователей пока нет.' : 'По текущему фильтру аккаунтов не нашлось.'}
+      </p>
+      {totalUsers > 0 && (
+        <button type="button" class="btn xs" id="adm-user-reset">Сбросить фильтр</button>
+      )}
+    </div>
+  </div>
+
+  <div class="adm-stack">
+    {
+      rows.map(({ user, stats, avatarUrl, initial, isPublic, grantedFrames, grantedTitles, grantedBanners, grantedCount, activeCount }) => {
+        const active = stats.activeCosmetics;
+        const searchIndex = [user.username, user.displayName, user.kaggle?.username ?? '', user.id]
+          .join(' ')
+          .toLowerCase();
+        const activeBannerDef = BANNER_MAP[active.banner] ?? BANNER_MAP.none;
+
+        return (
+          <section
+            class="adm-card adm-u-card is-collapsed"
+            data-user-card
+            data-username={user.username}
+            data-search={searchIndex}
+            data-has-grants={grantedCount > 0 ? '1' : '0'}
+            data-has-active={activeCount > 0 ? '1' : '0'}
+            data-has-kaggle={user.kaggle?.verified ? '1' : '0'}
+            data-private={isPublic ? '0' : '1'}
+          >
+            <div class="adm-card-head">
+              <div class="adm-u-head-id">
+                <AvatarFrame
+                  frame={active.frame}
+                  size="sm"
+                  avatarUrl={avatarUrl || ''}
+                  initial={initial}
+                  wrapClass="adm-u-av"
+                />
+
+                <div class="adm-u-head-copy">
+                  <div class="adm-u-title-row">
+                    <h2 class="adm-card-title">{user.displayName}</h2>
+                    <span class="adm-badge mono">@{user.username}</span>
+                    <span class="adm-u-title-wrap" data-user-title-wrap hidden={active.title === 'none'}>
+                      <ProfileTitleBadge titleId={active.title} small />
+                    </span>
+                    {!isPublic && <span class="adm-badge is-muted mono">приватный</span>}
+                    {user.kaggle?.verified && (
+                      <span class="adm-badge is-ok mono">Kaggle: {user.kaggle.username}</span>
+                    )}
+                  </div>
+                  <div class="adm-u-meta-row">
+                    <span class="adm-card-sub mono">
+                      Ур. {stats.xpSummary.level} · {stats.xpSummary.xp} XP · задач: {stats.solvedTasks + stats.solvedDrills}
+                    </span>
+                    <span class="adm-badge mono" data-user-banner-badge hidden={active.banner === 'none'}>
+                      фон: {activeBannerDef.name}
+                    </span>
+                    <span
+                      class:list={['adm-badge', 'mono', grantedCount > 0 ? 'is-ok' : 'is-muted']}
+                      data-user-grant-badge
+                    >
+                      выдано: {grantedCount}
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              <div class="adm-head-actions">
+                {isPublic ? (
+                  <a class="btn xs" href={`/u/${user.username}`} target="_blank" rel="noopener">
+                    <PixelIcon name="ext" size={12} /> Профиль
+                  </a>
+                ) : (
+                  <span class="adm-badge is-muted mono">скрыт из /u</span>
+                )}
+                <button type="button" class="adm-fold-btn" data-fold-btn aria-expanded="false">
+                  <span data-fold-lbl>Развернуть</span>
+                  <span class="adm-fold-ico" aria-hidden="true">
+                    <PixelIcon name="up" size={11} />
+                  </span>
+                </button>
+              </div>
+            </div>
+
+            <div class="adm-card-body adm-scroll-box adm-u-body" data-fold-body hidden>
+              <div class="adm-u-sections">
+                {/* 1. Рамки аватарок */}
+                <div class="adm-cos-sec" data-cos-section="frame">
+                  <div class="adm-cos-sec-head">
+                    <div class="adm-cos-sec-title">
+                      <h3>Рамки аватарок</h3>
+                      <span class="adm-badge mono" data-section-active>
+                        сейчас: {(FRAME_MAP[active.frame] ?? FRAME_MAP.none).name}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      class="btn xs"
+                      data-cos-unequip="frame"
+                      disabled={active.frame === 'none'}
+                    >
+                      Снять рамку
+                    </button>
+                  </div>
+
+                  <div class="adm-cos-grid">
+                    {framesCatalog.map((f) => {
+                      const st = getCosmeticState(f.id, active.frame, grantedFrames, stats.unlocks.frames);
+                      return (
+                        <div
+                          class:list={['adm-cos-item', { 'is-active': st.isActive, 'is-granted': st.isGranted }]}
+                          data-cos-item
+                          data-kind="frame"
+                          data-id={f.id}
+                          data-item-name={f.name}
+                        >
+                          <div class="adm-cos-prev">
+                            <AvatarFrame
+                              frame={f.id}
+                              size="xs"
+                              avatarUrl={avatarUrl || ''}
+                              initial={initial}
+                            />
+                            <div class="adm-cos-info">
+                              <span class="adm-cos-name">{f.name}</span>
+                              <div class="adm-cos-tags">
+                                <span class="adm-badge mono is-muted">{RARITY_LABEL[f.rarity]}</span>
+                                {f.secret && <span class="adm-badge mono is-sched">секретный</span>}
+                                <span class:list={['adm-badge', 'mono', st.cls]} data-item-status>{st.text}</span>
+                              </div>
+                            </div>
+                          </div>
+
+                          <div class="adm-cos-btns">
+                            <button
+                              type="button"
+                              class:list={['btn', 'xs', st.isGranted ? 'adm-grant-on' : 'primary']}
+                              data-cos-toggle
+                              data-kind="frame"
+                              data-id={f.id}
+                              data-granted={st.isGranted ? '1' : '0'}
+                            >
+                              {st.isGranted ? 'Забрать' : 'Выдать'}
+                            </button>
+                            <button
+                              type="button"
+                              class:list={['btn', 'xs', { 'adm-equip-on': st.isActive }]}
+                              data-cos-equip
+                              data-kind="frame"
+                              data-id={f.id}
+                              disabled={st.isActive}
+                            >
+                              {st.isActive ? 'Надето ✓' : 'Надеть'}
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* 2. Титулы */}
+                <div class="adm-cos-sec" data-cos-section="title">
+                  <div class="adm-cos-sec-head">
+                    <div class="adm-cos-sec-title">
+                      <h3>Титулы</h3>
+                      <span class="adm-badge mono" data-section-active>
+                        сейчас: {(TITLE_MAP[active.title] ?? TITLE_MAP.none).name}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      class="btn xs"
+                      data-cos-unequip="title"
+                      disabled={active.title === 'none'}
+                    >
+                      Снять титул
+                    </button>
+                  </div>
+
+                  <div class="adm-cos-grid">
+                    {titlesCatalog.map((t) => {
+                      const st = getCosmeticState(t.id, active.title, grantedTitles, stats.unlocks.titles);
+                      return (
+                        <div
+                          class:list={['adm-cos-item', { 'is-active': st.isActive, 'is-granted': st.isGranted }]}
+                          data-cos-item
+                          data-kind="title"
+                          data-id={t.id}
+                          data-item-name={t.name}
+                        >
+                          <div class="adm-cos-prev adm-cos-prev-col">
+                            <ProfileTitleBadge titleId={t.id} small />
+                            <div class="adm-cos-tags">
+                              <span class="adm-badge mono is-muted">{RARITY_LABEL[t.rarity]}</span>
+                              {t.secret && <span class="adm-badge mono is-sched">секретный</span>}
+                              <span class:list={['adm-badge', 'mono', st.cls]} data-item-status>{st.text}</span>
+                            </div>
+                          </div>
+
+                          <div class="adm-cos-btns">
+                            <button
+                              type="button"
+                              class:list={['btn', 'xs', st.isGranted ? 'adm-grant-on' : 'primary']}
+                              data-cos-toggle
+                              data-kind="title"
+                              data-id={t.id}
+                              data-granted={st.isGranted ? '1' : '0'}
+                            >
+                              {st.isGranted ? 'Забрать' : 'Выдать'}
+                            </button>
+                            <button
+                              type="button"
+                              class:list={['btn', 'xs', { 'adm-equip-on': st.isActive }]}
+                              data-cos-equip
+                              data-kind="title"
+                              data-id={t.id}
+                              disabled={st.isActive}
+                            >
+                              {st.isActive ? 'Надето ✓' : 'Надеть'}
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* 3. Фоны шапки */}
+                <div class="adm-cos-sec" data-cos-section="banner">
+                  <div class="adm-cos-sec-head">
+                    <div class="adm-cos-sec-title">
+                      <h3>Фоны шапки профиля</h3>
+                      <span class="adm-badge mono" data-section-active>
+                        сейчас: {(BANNER_MAP[active.banner] ?? BANNER_MAP.none).name}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      class="btn xs"
+                      data-cos-unequip="banner"
+                      disabled={active.banner === 'none'}
+                    >
+                      Снять фон
+                    </button>
+                  </div>
+
+                  <div class="adm-cos-grid">
+                    {bannersCatalog.map((b) => {
+                      const st = getCosmeticState(b.id, active.banner, grantedBanners, stats.unlocks.banners);
+                      return (
+                        <div
+                          class:list={['adm-cos-item', { 'is-active': st.isActive, 'is-granted': st.isGranted }]}
+                          data-cos-item
+                          data-kind="banner"
+                          data-id={b.id}
+                          data-item-name={b.name}
+                        >
+                          <div class="adm-cos-prev">
+                            <span class="adm-banner-sw pb-banner" data-banner={b.id} aria-hidden="true" />
+                            <div class="adm-cos-info">
+                              <span class="adm-cos-name">{b.name}</span>
+                              <div class="adm-cos-tags">
+                                <span class="adm-badge mono is-muted">{RARITY_LABEL[b.rarity]}</span>
+                                {b.secret && <span class="adm-badge mono is-sched">секретный</span>}
+                                <span class:list={['adm-badge', 'mono', st.cls]} data-item-status>{st.text}</span>
+                              </div>
+                            </div>
+                          </div>
+
+                          <div class="adm-cos-btns">
+                            <button
+                              type="button"
+                              class:list={['btn', 'xs', st.isGranted ? 'adm-grant-on' : 'primary']}
+                              data-cos-toggle
+                              data-kind="banner"
+                              data-id={b.id}
+                              data-granted={st.isGranted ? '1' : '0'}
+                            >
+                              {st.isGranted ? 'Забрать' : 'Выдать'}
+                            </button>
+                            <button
+                              type="button"
+                              class:list={['btn', 'xs', { 'adm-equip-on': st.isActive }]}
+                              data-cos-equip
+                              data-kind="banner"
+                              data-id={b.id}
+                              disabled={st.isActive}
+                            >
+                              {st.isActive ? 'Надето ✓' : 'Надеть'}
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+            </div>
+          </section>
+        );
+      })
+    }
+  </div>
+</Admin>
+
+<script is:inline>
+  (() => {
+    const searchInput = document.getElementById('adm-user-search');
+    const filterPills = document.querySelectorAll('[data-user-filter]');
+    const autoEquipEl = document.getElementById('adm-auto-equip');
+    const cards = [...document.querySelectorAll('[data-user-card]')];
+    const emptyEl = document.getElementById('adm-user-empty');
+    const resetBtn = document.getElementById('adm-user-reset');
+    const kpiGrantsEl = document.querySelector('[data-kpi-grants]');
+    const kpiActiveEl = document.querySelector('[data-kpi-active]');
+    let activeFilter = 'all';
+
+    const applyFilter = () => {
+      const q = (searchInput instanceof HTMLInputElement ? searchInput.value : '').trim().toLowerCase();
+      let shown = 0;
+
+      for (const card of cards) {
+        if (!(card instanceof HTMLElement)) continue;
+        const searchOk = !q || (card.dataset.search || '').includes(q);
+        const filterOk =
+          activeFilter === 'all' ||
+          (activeFilter === 'granted' && card.dataset.hasGrants === '1') ||
+          (activeFilter === 'kaggle' && card.dataset.hasKaggle === '1') ||
+          (activeFilter === 'private' && card.dataset.private === '1');
+        const visible = searchOk && filterOk;
+        card.hidden = !visible;
+        if (visible) shown += 1;
+      }
+
+      if (emptyEl) {
+        emptyEl.hidden = cards.length === 0 ? false : shown > 0;
+      }
+    };
+
+    searchInput?.addEventListener('input', applyFilter);
+
+    filterPills.forEach((btn) => {
+      if (!(btn instanceof HTMLButtonElement)) return;
+      btn.addEventListener('click', () => {
+        activeFilter = btn.dataset.userFilter || 'all';
+        filterPills.forEach((p) => {
+          const on = p === btn;
+          p.classList.toggle('is-active', on);
+          p.setAttribute('aria-pressed', String(on));
+        });
+        applyFilter();
+      });
+    });
+
+    resetBtn?.addEventListener('click', () => {
+      if (searchInput instanceof HTMLInputElement) searchInput.value = '';
+      activeFilter = 'all';
+      filterPills.forEach((p) => {
+        const on = p instanceof HTMLElement && p.dataset.userFilter === 'all';
+        p.classList.toggle('is-active', on);
+        p.setAttribute('aria-pressed', String(on));
+      });
+      applyFilter();
+    });
+
+    const syncKpis = () => {
+      let grantsUsers = 0;
+      let activeUsers = 0;
+      for (const card of cards) {
+        if (!(card instanceof HTMLElement)) continue;
+        if (card.dataset.hasGrants === '1') grantsUsers += 1;
+        if (card.dataset.hasActive === '1') activeUsers += 1;
+      }
+      if (kpiGrantsEl) kpiGrantsEl.textContent = String(grantsUsers);
+      if (kpiActiveEl) kpiActiveEl.textContent = String(activeUsers);
+    };
+
+    const syncUserCard = (card, res) => {
+      const cosmetics = res.cosmetics || {};
+      const active = res.activeCosmetics || {};
+      const unlocked = res.unlocked || {};
+
+      const grantedByKind = {
+        frame: new Set(cosmetics.grantedFrames || []),
+        title: new Set(cosmetics.grantedTitles || []),
+        banner: new Set(cosmetics.grantedBanners || []),
+      };
+      const unlockedByKind = {
+        frame: new Set(unlocked.frames || []),
+        title: new Set(unlocked.titles || []),
+        banner: new Set(unlocked.banners || []),
+      };
+      const activeByKind = {
+        frame: active.frame || 'none',
+        title: active.title || 'none',
+        banner: active.banner || 'none',
+      };
+      const fallbackActiveLabel = {
+        frame: 'Без рамки',
+        title: 'Без титула',
+        banner: 'Обычный фон',
+      };
+
+      const totalGrants =
+        grantedByKind.frame.size + grantedByKind.title.size + grantedByKind.banner.size;
+      const totalActive =
+        (activeByKind.frame !== 'none' ? 1 : 0) +
+        (activeByKind.title !== 'none' ? 1 : 0) +
+        (activeByKind.banner !== 'none' ? 1 : 0);
+
+      card.dataset.hasGrants = totalGrants > 0 ? '1' : '0';
+      card.dataset.hasActive = totalActive > 0 ? '1' : '0';
+
+      const grantBadge = card.querySelector('[data-user-grant-badge]');
+      if (grantBadge) {
+        grantBadge.textContent = `выдано: ${totalGrants}`;
+        grantBadge.classList.toggle('is-ok', totalGrants > 0);
+        grantBadge.classList.toggle('is-muted', totalGrants === 0);
+      }
+
+      const heroFrame = card.querySelector('.adm-u-av');
+      if (heroFrame instanceof HTMLElement) {
+        heroFrame.dataset.frame = activeByKind.frame;
+      }
+
+      const titleWrap = card.querySelector('[data-user-title-wrap]');
+      if (titleWrap instanceof HTMLElement) {
+        const tId = activeByKind.title;
+        titleWrap.hidden = tId === 'none';
+        const badge = titleWrap.querySelector('.pt-badge');
+        if (badge instanceof HTMLElement) {
+          badge.className = `pt-badge${tId !== 'none' ? ` pt-${tId}` : ''} is-sm`;
+          badge.hidden = tId === 'none';
+          const source = card.querySelector(`[data-kind="title"][data-id="${tId}"] .pt-badge`);
+          badge.title = source?.getAttribute('title') || '';
+          badge.replaceChildren(...Array.from(source?.children || [], child => child.cloneNode(true)));
+        }
+      }
+
+      const bannerBadge = card.querySelector('[data-user-banner-badge]');
+      if (bannerBadge instanceof HTMLElement) {
+        const bId = activeByKind.banner;
+        bannerBadge.hidden = bId === 'none';
+        const bTile = card.querySelector(`[data-cos-item][data-kind="banner"][data-id="${bId}"]`);
+        if (bTile instanceof HTMLElement) {
+          bannerBadge.textContent = `фон: ${bTile.dataset.itemName || bId}`;
+        }
+      }
+
+      for (const kind of ['frame', 'title', 'banner']) {
+        const sec = card.querySelector(`[data-cos-section="${kind}"]`);
+        if (!sec) continue;
+        const activeId = activeByKind[kind];
+        const grantedSet = grantedByKind[kind];
+        const unlockedSet = unlockedByKind[kind];
+
+        const activeTile = sec.querySelector(`[data-cos-item][data-id="${activeId}"]`);
+        const activeLbl = sec.querySelector('[data-section-active]');
+        if (activeLbl) {
+          const name =
+            activeId === 'none'
+              ? fallbackActiveLabel[kind]
+              : activeTile instanceof HTMLElement
+                ? activeTile.dataset.itemName || activeId
+                : activeId;
+          activeLbl.textContent = `сейчас: ${name}`;
+        }
+
+        const unequipBtn = sec.querySelector(`[data-cos-unequip="${kind}"]`);
+        if (unequipBtn instanceof HTMLButtonElement) {
+          unequipBtn.disabled = activeId === 'none';
+        }
+
+        sec.querySelectorAll('[data-cos-item]').forEach((itemEl) => {
+          if (!(itemEl instanceof HTMLElement)) return;
+          const id = itemEl.dataset.id || '';
+          const isActive = activeId === id;
+          const isGranted = grantedSet.has(id);
+          const isUnlocked = unlockedSet.has(id);
+
+          itemEl.classList.toggle('is-active', isActive);
+          itemEl.classList.toggle('is-granted', isGranted);
+
+          const statusEl = itemEl.querySelector('[data-item-status]');
+          if (statusEl instanceof HTMLElement) {
+            statusEl.className = 'adm-badge mono';
+            if (isActive) {
+              statusEl.textContent = 'надето';
+              statusEl.classList.add('is-ok');
+            } else if (isGranted) {
+              statusEl.textContent = 'выдано';
+              statusEl.classList.add('is-ok');
+            } else if (isUnlocked) {
+              statusEl.textContent = 'за прогресс';
+              statusEl.classList.add('is-sched');
+            } else {
+              statusEl.textContent = 'закрыто';
+              statusEl.classList.add('is-muted');
+            }
+          }
+
+          const toggleBtn = itemEl.querySelector('[data-cos-toggle]');
+          if (toggleBtn instanceof HTMLButtonElement) {
+            toggleBtn.dataset.granted = isGranted ? '1' : '0';
+            toggleBtn.textContent = isGranted ? 'Забрать' : 'Выдать';
+            toggleBtn.classList.toggle('adm-grant-on', isGranted);
+            toggleBtn.classList.toggle('primary', !isGranted);
+          }
+
+          const equipBtn = itemEl.querySelector('[data-cos-equip]');
+          if (equipBtn instanceof HTMLButtonElement) {
+            equipBtn.disabled = isActive;
+            equipBtn.textContent = isActive ? 'Надето ✓' : 'Надеть';
+            equipBtn.classList.toggle('adm-equip-on', isActive);
+          }
+        });
+      }
+
+      syncKpis();
+      applyFilter();
+    };
+
+    const sendCosmeticAction = async (btn, card, payload) => {
+      btn.disabled = true;
+      try {
+        const res = await fetch('/admin/api/cosmetics', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.error || 'Не удалось обновить косметику');
+        syncUserCard(card, data);
+        window.toast?.(`Обновлено для @${data.username} ✓`);
+      } catch (err) {
+        btn.disabled = false;
+        window.toast?.(err instanceof Error ? err.message : 'Ошибка сервера', 'err');
+      } finally {
+        if (!btn.hasAttribute('data-cos-equip') && !btn.hasAttribute('data-cos-unequip')) {
+          btn.disabled = false;
+        }
+      }
+    };
+
+    document.addEventListener('click', (e) => {
+      const target = e.target instanceof Element ? e.target : null;
+      if (!target) return;
+
+      const toggleBtn = target.closest('[data-cos-toggle]');
+      if (toggleBtn instanceof HTMLButtonElement) {
+        const card = toggleBtn.closest('[data-user-card]');
+        if (!(card instanceof HTMLElement)) return;
+        const kind = toggleBtn.dataset.kind;
+        const id = toggleBtn.dataset.id;
+        const username = card.dataset.username;
+        if (!kind || !id || !username) return;
+        const mode = toggleBtn.dataset.granted === '1' ? 'revoke' : 'grant';
+        const equip = autoEquipEl instanceof HTMLInputElement ? autoEquipEl.checked : false;
+        void sendCosmeticAction(toggleBtn, card, { username, mode, equip, [kind]: id });
+        return;
+      }
+
+      const equipBtn = target.closest('[data-cos-equip]');
+      if (equipBtn instanceof HTMLButtonElement) {
+        const card = equipBtn.closest('[data-user-card]');
+        if (!(card instanceof HTMLElement)) return;
+        const kind = equipBtn.dataset.kind;
+        const id = equipBtn.dataset.id;
+        const username = card.dataset.username;
+        if (!kind || !id || !username) return;
+        void sendCosmeticAction(equipBtn, card, { username, mode: 'equip', [kind]: id });
+        return;
+      }
+
+      const unequipBtn = target.closest('[data-cos-unequip]');
+      if (unequipBtn instanceof HTMLButtonElement) {
+        const card = unequipBtn.closest('[data-user-card]');
+        if (!(card instanceof HTMLElement)) return;
+        const kind = unequipBtn.dataset.cosUnequip;
+        const username = card.dataset.username;
+        if (!kind || !username) return;
+        void sendCosmeticAction(unequipBtn, card, { username, mode: 'equip', [kind]: 'none' });
+      }
+    });
+  })();
+</script>
+
+<style>
+  .adm-u-filter-bar {
+    gap: 0.75rem 1rem;
+  }
+
+  .adm-u-equip-opt {
+    flex: none;
+    white-space: nowrap;
+  }
+
+  .adm-u-card .adm-card-head {
+    padding: 0.95rem 1.2rem;
+  }
+
+  .adm-u-head-id {
+    display: flex;
+    align-items: center;
+    gap: 0.95rem;
+    min-width: 0;
+    flex: 1 1 300px;
+  }
+
+  .adm-u-head-copy {
+    display: grid;
+    gap: 0.3rem;
+    min-width: 0;
+  }
+
+  .adm-u-title-row,
+  .adm-u-meta-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.35rem 0.5rem;
+    min-width: 0;
+  }
+
+  .adm-u-title-wrap[hidden] {
+    display: none;
+  }
+
+  .adm-u-body {
+    max-height: min(680px, 75vh);
+  }
+
+  .adm-u-sections {
+    display: grid;
+    gap: 1.25rem;
+  }
+
+  .adm-cos-sec {
+    display: grid;
+    gap: 0.65rem;
+  }
+
+  .adm-cos-sec-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem 0.85rem;
+    padding-bottom: 0.4rem;
+    border-bottom: 1px dashed color-mix(in srgb, var(--line) 32%, transparent);
+  }
+
+  .adm-cos-sec-title {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.45rem 0.65rem;
+  }
+
+  .adm-cos-sec-title h3 {
+    margin: 0;
+    font-size: 0.98rem;
+    font-weight: 700;
+  }
+
+  .adm-cos-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(280px, 100%), 1fr));
+    gap: 0.6rem;
+  }
+
+  .adm-cos-item {
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 0.65rem;
+    padding: 0.72rem 0.85rem;
+    border: var(--border-subtle);
+    background: var(--panel-2);
+    min-width: 0;
+  }
+
+  .adm-cos-item.is-granted {
+    border-color: color-mix(in srgb, var(--ok) 58%, var(--line));
+  }
+
+  .adm-cos-item.is-active {
+    border-color: var(--ok);
+    background: color-mix(in srgb, var(--ok) 10%, var(--panel-2));
+  }
+
+  .adm-cos-prev {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    min-width: 0;
+  }
+
+  .adm-cos-prev-col {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.42rem;
+  }
+
+  .adm-cos-info {
+    display: grid;
+    gap: 0.24rem;
+    min-width: 0;
+  }
+
+  .adm-cos-name {
+    font-weight: 700;
+    font-size: 0.9rem;
+    line-height: 1.25;
+  }
+
+  .adm-cos-tags {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.3rem;
+  }
+
+  .adm-banner-sw {
+    width: 54px;
+    height: 34px;
+    flex: none;
+    border: 1.5px solid var(--line);
+    background-color: var(--bg);
+  }
+
+  .adm-cos-btns {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.42rem;
+  }
+
+  .adm-cos-btns .btn {
+    flex: 1 1 auto;
+    min-height: 34px;
+    justify-content: center;
+  }
+
+  .adm-grant-on {
+    border-color: var(--err);
+    color: var(--err);
+    background: color-mix(in srgb, var(--err) 10%, var(--panel));
+  }
+
+  .adm-equip-on:disabled {
+    opacity: 0.95;
+    border-color: var(--ok);
+    color: var(--ok);
+    background: color-mix(in srgb, var(--ok) 12%, var(--panel));
+  }
+
+  @media (max-width: 640px) {
+    .adm-u-card .adm-card-head {
+      padding: 0.9rem 0.95rem;
+    }
+
+    .adm-cos-grid {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    .adm-cos-btns .btn {
+      min-height: 40px;
+    }
+  }
+</style>

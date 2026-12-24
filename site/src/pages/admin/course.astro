@@ -1,0 +1,98 @@
+---
+import Admin from '../../layouts/Admin.astro';
+import { getCourses } from '../../lib/content';
+import { readCourseRaw } from '../../lib/store';
+
+const slug = Astro.url.searchParams.get('slug');
+const existing = slug ? readCourseRaw(slug) : undefined;
+if (slug && !existing) return Astro.redirect('/admin');
+const order = Math.max(0, ...(await getCourses({ drafts: true })).map((c) => c.order)) + 1;
+const course = existing ?? { slug: '', title: '', description: '', order };
+const isNew = !existing;
+---
+
+<Admin title={isNew ? 'Новый курс' : course.title} active="lessons">
+  <div class="adm-narrow">
+    <a class="adm-back" href="/admin">← Уроки и курсы</a>
+
+    <div class="adm-head">
+      <div class="adm-head-copy">
+        <span class="adm-kicker mono">{isNew ? 'Новый курс' : 'Настройки курса'}</span>
+        <h1>{isNew ? 'Создать курс' : course.title}</h1>
+      </div>
+    </div>
+
+    <section class="adm-card">
+      <div class="adm-card-head">
+        <h2 class="adm-card-title">Параметры курса</h2>
+        <span class="adm-badge mono">course.json</span>
+      </div>
+
+      <form id="form" class="adm-card-body adm-form-grid">
+        <label class="adm-field">
+          <span>Название</span>
+          <input
+            class="adm-input"
+            name="title"
+            value={course.title}
+            required
+            placeholder="Нейросети, если у вас лапки"
+          />
+        </label>
+
+        <label class="adm-field">
+          <span>Описание</span>
+          <textarea class="adm-textarea" name="description" rows="3">{course.description}</textarea>
+        </label>
+
+        <div class="adm-form-row-2">
+          <label class="adm-field">
+            <span>Адрес (slug)</span>
+            <input
+              class="adm-input mono"
+              name="slug"
+              value={course.slug}
+              required
+              pattern="[a-z0-9][a-z0-9\-]*"
+              readonly={!isNew}
+              placeholder="nn-lapki"
+            />
+            <small>
+              {
+                isNew
+                  ? 'Латиница, цифры, дефис. Будет /courses/адрес. После создания не меняется.'
+                  : 'Адрес курса не меняется, чтобы не ломать ссылки.'
+              }
+            </small>
+          </label>
+
+          <label class="adm-field">
+            <span>Порядок на сайте</span>
+            <input class="adm-input" name="order" type="number" value={course.order} />
+            <small>Меньшее число показывает курс выше в каталоге.</small>
+          </label>
+        </div>
+
+        <div class="adm-form-actions">
+          <button class="btn small primary" type="submit">Сохранить</button>
+          <a class="btn small ghost" href="/admin">Отмена</a>
+        </div>
+      </form>
+    </section>
+  </div>
+</Admin>
+
+<script is:inline define:vars={{ isNew }}>
+  const form = document.getElementById('form');
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const f = Object.fromEntries(new FormData(form));
+    const res = await fetch('/admin/api/course', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ...f, isNew }),
+    });
+    if (res.ok) location.href = '/admin';
+    else window.toast(await res.text(), 'err');
+  });
+</script>

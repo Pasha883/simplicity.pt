@@ -1,0 +1,100 @@
+---
+// Бегущая строка (настраивается в админке → «настройки»). Есть на главных обоих сайтов.
+// Ссылка «Новый урок» всегда ведёт на сайт курсов.
+import { getLatestLessons } from '../lib/content';
+import { getSettings } from '../lib/store';
+import { inlineRich } from '../lib/markdown';
+
+const [latest] = await getLatestLessons(1);
+const { ticker } = getSettings();
+const school = Astro.locals.origins.school;
+const html = [
+  ...(ticker.showLatest && latest
+    ? [`Новый урок: <a href="${school}/courses/${latest.course}/${latest.slug}">${latest.titleHtml}</a>`]
+    : []),
+  ...ticker.items.filter((t) => t.trim()).map(inlineRich),
+]
+  .map((t) => `★ ${t} `)
+  .join('');
+---
+
+{
+  html && (
+    <div class="ticker section" aria-label="Новости">
+      <div class="ticker-viewport">
+        <div class="ticker-track">
+          <span class="ticker-item" set:html={html} />
+          <span class="ticker-item" aria-hidden="true" inert set:html={html} />
+        </div>
+      </div>
+      <button
+        type="button"
+        class="ticker-toggle mono"
+        aria-pressed="false"
+        aria-label="Поставить бегущую строку на паузу"
+        title="Пауза / продолжить"
+      >
+        ❚❚
+      </button>
+    </div>
+  )
+}
+
+<script>
+  // Повторяем текст столько раз, чтобы одна половина ленты была не уже экрана
+  // (иначе на широких мониторах справа пусто), и держим постоянную скорость.
+  const SPEED = 50; // пикселей в секунду
+  const PAUSE_KEY = 'sp_ticker_paused';
+  const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  document.querySelectorAll<HTMLElement>('.ticker').forEach((ticker) => {
+    const viewport = ticker.querySelector<HTMLElement>('.ticker-viewport');
+    const track = ticker.querySelector<HTMLElement>('.ticker-track');
+    const toggle = ticker.querySelector<HTMLButtonElement>('.ticker-toggle');
+    if (!viewport || !track) return;
+    const items = [...track.querySelectorAll<HTMLElement>('.ticker-item')];
+    if (!items.length) return;
+    const base = items[0].innerHTML;
+    let lastWidth = 0;
+
+    const applyPaused = (paused: boolean) => {
+      ticker.classList.toggle('is-paused', paused);
+      if (toggle) {
+        toggle.setAttribute('aria-pressed', String(paused));
+        toggle.setAttribute(
+          'aria-label',
+          paused ? 'Возобновить бегущую строку' : 'Поставить бегущую строку на паузу',
+        );
+        toggle.textContent = paused ? '▶' : '❚❚';
+      }
+    };
+
+    try {
+      if (sessionStorage.getItem(PAUSE_KEY) === '1') applyPaused(true);
+    } catch {}
+
+    toggle?.addEventListener('click', () => {
+      const next = !ticker.classList.contains('is-paused');
+      applyPaused(next);
+      try {
+        sessionStorage.setItem(PAUSE_KEY, next ? '1' : '0');
+      } catch {}
+    });
+
+    const fit = () => {
+      const width = viewport.clientWidth || ticker.clientWidth;
+      if (!width || width === lastWidth) return;
+      lastWidth = width;
+      items.forEach((i) => (i.innerHTML = base));
+      const one = items[0].getBoundingClientRect().width;
+      if (!one) return;
+      const n = calm ? 1 : Math.ceil(width / one);
+      // лишние копии скрыты от экранных читалок и от Tab
+      const extra = `<span aria-hidden="true" inert>${base}</span>`.repeat(Math.max(0, n - 1));
+      items.forEach((i) => (i.innerHTML = base + extra));
+      track.style.animationDuration = `${(one * n) / SPEED}s`;
+    };
+    fit();
+    document.fonts?.ready.then(() => ((lastWidth = 0), fit()));
+    new ResizeObserver(fit).observe(viewport);
+  });
+</script>
