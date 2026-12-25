@@ -1,5 +1,6 @@
 ---
 import Fonts from '../components/Fonts.astro';
+import WinterToggle from '../components/WinterToggle.astro';
 import '../styles/global.css';
 import '../styles/cosmetics.css';
 import { SITES, LINKS } from '../lib/site';
@@ -529,6 +530,7 @@ const ssrColorSchemeMeta = ssrScheme ?? 'light dark';
               </a>
             )
           }
+          <WinterToggle />
           <button
             class="icon-btn nav-theme-btn"
             id="sp-theme-toggle"
@@ -793,6 +795,7 @@ const ssrColorSchemeMeta = ssrScheme ?? 'light dark';
 
     <style is:global>
       .nav-search-btn,
+      .nav-winter-btn,
       .nav-theme-btn {
         display: grid;
         place-items: center;

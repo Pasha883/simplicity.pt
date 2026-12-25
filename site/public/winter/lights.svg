@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="192" height="16" viewBox="0 0 192 16" shape-rendering="crispEdges">
+  <defs>
+    <g id="bulb">
+      <path fill="#29213f" d="M-2 0h4v3h2v6H2v2h-4V9h-2V3h2z"/>
+      <path fill="currentColor" d="M-2 3h4v6h-4z"/>
+      <path fill="white" opacity=".8" d="M-2 3h2v2h-2z"/>
+    </g>
+    <path id="wire" fill="#36294e" d="M0 0h14v1h12v1h13v1h18V2h13V1h12V0h14v2H82v1H70v1H57v1H39V4H26V3H14V2H0z"/>
+    <radialGradient id="glow">
+      <stop stop-color="#fff5c3" stop-opacity=".85"/>
+      <stop offset="1" stop-color="#ffeac7" stop-opacity="0"/>
+    </radialGradient>
+    <circle id="light" fill="url(#glow)" r="9"/>
+  </defs>
+  <use href="#wire"/><use href="#wire" x="96"/>
+  <use href="#bulb" x="12" y="1" color="#ff5996"/>
+  <use href="#bulb" x="48" y="4" color="#ffcd38"/>
+  <use href="#bulb" x="84" y="1" color="#58dcff"/>
+  <use href="#bulb" x="108" y="1" color="#ffcd38"/>
+  <use href="#bulb" x="144" y="4" color="#ff5996"/>
+  <use href="#bulb" x="180" y="1" color="#52ebad"/>
+  <style>
+    @media (prefers-reduced-motion: no-preference) {
+      .lit { animation: glow 3.8s ease-in-out infinite alternate; }
+      .lit.alt { animation-delay: -3.8s; }
+    }
+    @keyframes glow { from { opacity: .06 } to { opacity: .75 } }
+  </style>
+  <g class="lit" opacity=".3"><use href="#light" x="12" y="7"/><use href="#light" x="84" y="7"/><use href="#light" x="144" y="10"/></g>
+  <g class="lit alt" opacity=".3"><use href="#light" x="48" y="10"/><use href="#light" x="108" y="7"/><use href="#light" x="180" y="7"/></g>
+</svg>

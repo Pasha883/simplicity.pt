@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1008" height="336" viewBox="0 0 1008 336" shape-rendering="crispEdges">
+  <defs>
+    <path id="spark" d="M3 0h2v3h3v2H5v3H3V5H0V3h3z"/>
+    <path id="flake" d="M6 0h2v6h6v2H8v6H6V8H0V6h6zM2 2h2v2H2zM4 4h2v2H4zM8 8h2v2H8zM10 10h2v2h-2zM10 2h2v2h-2zM8 4h2v2H8zM4 8h2v2H4zM2 10h2v2H2z"/>
+  </defs>
+  <g id="drift">
+  <use href="#spark" x="48" y="218"/>
+  <use href="#spark" x="210" y="54"/>
+  <use href="#spark" x="129" y="315"/>
+  <use href="#flake" x="272" y="191"/>
+  <path d="M10 24h3v3h-3zM124 92h3v3h-3zM310 68h2v2h-2zM204 156h3v3h-3zM149 212h2v2h-2zM234 276h3v3h-3zM30 304h2v2h-2zM65 127h3v3h-3zM310 291h4v4h-4zM86 46h3v3h-3z"/>
+  <path opacity=".6" d="M24 148h3v3h-3zM253 23h2v2h-2zM83 253h4v4h-4zM92 154h2v2h-2zM137 19h2v2h-2zM234 95h3v3h-3zM270 123h2v2h-2zM190 252h2v2h-2zM318 236h3v3h-3z"/>
+  </g>
+  <use href="#drift" transform="translate(672 0) rotate(90)"/>
+  <use href="#drift" transform="translate(1008 336) rotate(180)"/>
+</svg>

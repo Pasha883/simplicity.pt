@@ -1,0 +1,136 @@
+---
+import PixelIcon from './PixelIcon.astro';
+---
+
+<button
+  type="button"
+  id="sp-winter-toggle"
+  class="icon-btn nav-winter-btn"
+  aria-label="Новогоднее оформление"
+  aria-pressed="false"
+  title="Включить новогоднее оформление"
+>
+  <PixelIcon name="snowflake" size={22} />
+</button>
+
+<script is:inline>
+  // Запускаем сразу после кнопки, до первого показа страницы.
+  (() => {
+    const key = 'sp_winter';
+    const button = document.getElementById('sp-winter-toggle');
+    const root = document.documentElement;
+    const seasonal = () => {
+      const now = new Date();
+      return (now.getMonth() === 11 && now.getDate() >= 15) ||
+             (now.getMonth() === 0 && now.getDate() <= 14);
+    };
+
+    function apply(enabled) {
+      root.toggleAttribute('data-winter', enabled);
+      button.setAttribute('aria-pressed', String(enabled));
+      button.title = (enabled ? 'Выключить' : 'Включить') + ' новогоднее оформление';
+      document.dispatchEvent(new Event('sp-winter-change'));
+    }
+
+    function restore() {
+      let preference;
+      try { preference = localStorage.getItem(key); } catch {}
+      apply(preference === 'on' || (preference !== 'off' && seasonal()));
+    }
+
+    restore();
+    button.addEventListener('click', () => {
+      const enabled = !root.hasAttribute('data-winter');
+      apply(enabled);
+      try { localStorage.setItem(key, enabled ? 'on' : 'off'); } catch {}
+    });
+    window.addEventListener('storage', (event) => {
+      if (event.key === key || event.key === null) restore();
+    });
+    window.addEventListener('pageshow', (event) => {
+      if (event.persisted) restore();
+    });
+  })();
+</script>
+
+<style is:global>
+  :root[data-winter] {
+    --ice: #4077bd;
+    --winter-ink: #144da1;
+  }
+  :root[data-winter][data-scheme='dark'] {
+    --ice: #bbdeff;
+    --winter-ink: #a6e9ff;
+  }
+  :root[data-winter]:is([data-theme='night-sepia'], [data-theme='sepia'], [data-theme='terminal']) {
+    --ice: var(--accent-2);
+    --winter-ink: var(--accent-ink);
+  }
+
+  .nav-winter-btn svg {
+    transition: transform 420ms var(--ease-spring);
+  }
+  :root[data-winter] body .top .nav-winter-btn {
+    color: var(--winter-ink);
+    background: color-mix(in srgb, var(--ice) 18%, var(--panel));
+    border-color: color-mix(in srgb, var(--winter-ink) 70%, var(--line));
+    box-shadow: var(--shadow-sm);
+  }
+  :root[data-winter] .nav-winter-btn svg {
+    transform: rotate(60deg);
+  }
+
+  /* Оба слоя проходят за текстом и окнами, без перехвата нажатий. */
+  @media screen {
+    :root[data-winter] body::before,
+    :root[data-winter] body::after {
+      content: '';
+      position: fixed;
+      pointer-events: none;
+      z-index: -1;
+      --tile: 336px;
+      inset: calc(-1 * var(--tile)) -42px 0;
+      background: var(--ice);
+      mask: url('/winter/snow.svg') 0 0 / auto var(--tile) repeat;
+      opacity: 0.41;
+      animation: sp-snow 18s linear infinite;
+    }
+    :root[data-winter] body::after {
+      --tile: 432px;
+      mask-position: 136px 50px;
+      opacity: 0.53;
+      animation-duration: 13s;
+      animation-delay: -7s;
+    }
+    :root[data-winter] .top::after {
+      content: '';
+      position: absolute;
+      pointer-events: none;
+      top: 100%;
+      left: 0;
+      right: 0;
+      height: 16px;
+      background: url('/winter/lights.svg') center top / 192px 16px repeat-x;
+    }
+    :root[data-winter]:is([data-theme='night-sepia'], [data-theme='sepia']) .top::after {
+      filter: sepia(0.45);
+    }
+  }
+
+  @keyframes sp-snow {
+    0% { transform: translate(0, 0); }
+    25% { transform: translate(18px, calc(var(--tile) * 0.25)); }
+    50% { transform: translate(4px, calc(var(--tile) * 0.5)); }
+    75% { transform: translate(-16px, calc(var(--tile) * 0.75)); }
+    100% { transform: translate(0, var(--tile)); }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    :root[data-winter] body::before,
+    :root[data-winter] body::after {
+      animation: none;
+    }
+    .nav-winter-btn svg {
+      transition: none;
+    }
+  }
+</style>

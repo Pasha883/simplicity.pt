@@ -107,6 +107,51 @@ function frameAt(pose: SigmaPose, time: number) {
   return frame;
 }
 
+// Колпак располагается на той же сетке 96×96 и движется вместе с головой.
+let hat: HTMLCanvasElement | undefined;
+function winterHat() {
+  if (hat) return hat;
+  const rows = [
+    '......................kkkkkkkkkkk',
+    '..................kkkkrrrrrrrrrrrkkk',
+    '................kkrrrrrppppppprrrrrrkk',
+    '..............kkrrrppppprrrrrrrrrrrrrrk',
+    '.............krrrpppprrrryrrrrrrrrrrrrrk',
+    '...........kkrrppprrrrrryyyrrrrrrrrrrrrrk',
+    '..........krrrpprrrrrrryywyyrrrrrrrrrrrrrk',
+    '.........krrrrrrrrrrrrrryyyrrrrrrrdrrrrrrrk',
+    '........krrrrrrrrrrrrrrrryrrrrrrrrddrrrrrrrk',
+    '...kkkkkkkkkkkkkkkkkrrrrrrrrrrrrrddkdrrrrrrk',
+    '..kwwwwwwwwwwwwwwwwwkkkkrrrrrrrrrddkkdrrrrrrk',
+    '.kwwwwwwwwwwwwwwwwwwwwwwkkkrrrrrdddkkkrrrrrrk',
+    'kwwwwwwwwwwwwwwwwwwwwwwwwwwkkrrdddkkkkdrrrrrrk',
+    'kwwwwwwwwwwwwwwwwwwwwwwwwwwwwkkdddkkkkkdrrrrrk',
+    'kggwwwwwwwwwwwwwwwwwwwwwwwwwwwwkkdkkk.kkrrrrrkkk',
+    '.kggggggggggggggggggwwwwwwwwwwwwwkkkk.kkrrwwwwwwk',
+    '..kkkkkkkkkkkkkkkkkkggggwwwwwwwwwwwk..kkwwwwwwwwwk',
+    '....................kkkkgggwwwwwwwwk..kwwwwwwwwwwwk',
+    '........................kkkggwwwwwwwk.kwwwwwwwwwwwk',
+    '...........................kkggwwwwwkkwwwwwwwwwwwwwk',
+    '.............................kkggwwgkkwwwwwwwwwwwwwk',
+    '...............................kkggk..kwwwwwwwwgggk',
+    '.................................kk...kwwwwwwgggggk',
+    '.......................................kgggggggggk',
+    '........................................kkgggggkk',
+    '..........................................kkkkk',
+  ];
+  const colors: Record<string, string> = {
+    k: ink, r: '#ee2959', d: '#aa194e', p: '#ff8291', w: '#fffbf1', g: '#cabdeb', y: gold,
+  };
+  hat = document.createElement('canvas');
+  hat.width = Math.max(...rows.map(row => row.length));
+  hat.height = rows.length;
+  const layer = hat.getContext('2d')!;
+  rows.forEach((row, y) => [...row].forEach((key, x) => {
+    if (key !== '.') rect(layer, colors[key], x, y);
+  }));
+  return hat;
+}
+
 function draw(ctx: Ctx, img: HTMLImageElement, pose: SigmaPose, t: number, angle: number) {
   ctx.clearRect(0, 0, 96, 96);
   if (pose === 'secret') locks(ctx, angle, false);
@@ -125,6 +170,9 @@ function draw(ctx: Ctx, img: HTMLImageElement, pose: SigmaPose, t: number, angle
     }
   }
   blink(ctx, pose, t);
+  if (pose === 'point' && document.documentElement.hasAttribute('data-winter')) {
+    ctx.drawImage(winterHat(), 31, 2);
+  }
   if (pose === 'point') spark(ctx, 78, 51, t / 1.9);
   if (pose === 'grad') {
     const dx = (t % 3.6) * 25;
@@ -191,6 +239,7 @@ export function mountSigma(root: HTMLElement) {
   img.addEventListener('load', sync);
   reduced.addEventListener('change', sync);
   document.addEventListener('visibilitychange', sync);
+  if (pose === 'point') document.addEventListener('sp-winter-change', sync);
   new IntersectionObserver(([entry]) => {
     visible = entry.isIntersecting;
     sync();

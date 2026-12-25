@@ -692,6 +692,7 @@ textarea {
 
 .nav {
   display: flex;
+  min-width: 0;
   gap: 0.4rem;
   margin-left: auto;
   align-items: center;
@@ -747,6 +748,7 @@ textarea {
 
 .nav a.nav-cabinet {
   display: inline-flex;
+  min-width: 0;
   align-items: center;
   gap: 0.52rem;
   overflow: visible;
@@ -1290,7 +1292,18 @@ body {
     padding-inline: 0.35rem;
   }
 
+  @media (max-width: 355px) {
+    body.has-mob-nav .top .nav .school-link {
+      padding-inline: 0;
+      font-size: 1.05rem;
+    }
+    body.has-mob-nav .top .nav .school-link svg {
+      display: none;
+    }
+  }
+
   body.has-mob-nav .top .nav-search-btn,
+  body.has-mob-nav .top .nav-winter-btn,
   body.has-mob-nav .top .nav-theme-btn {
     width: 44px;
     height: 44px;
