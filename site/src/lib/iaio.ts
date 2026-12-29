@@ -46,6 +46,7 @@ interface ParticipantsFileData {
 
 interface ResultsFileData {
   updatedAt: string;
+  interviewMaxScore?: number;
   previousUpdatedAt?: string;
   stageStatus: TourStatus;
   tours: TourMeta[];
@@ -56,6 +57,8 @@ interface ResultsFileData {
       officialMlTotal?: number;
       officialMathDay1?: number;
       officialMathDay2?: number;
+      officialBeforeInterview?: number;
+      interviewScore?: number;
       officialTotal?: number;
       previousTotal?: number;
     } & Partial<Record<TourId, RawTourValue>>
@@ -79,6 +82,8 @@ export interface LeaderboardRow {
   };
   mlTotal: number;
   mathTotal: number;
+  beforeInterview?: number;
+  interviewScore?: number;
   total: number;
   previousTotal?: number;
   mlRawTiebreak: number;
@@ -247,7 +252,9 @@ export function getIaioLeaderboard(): IaioLeaderboardData {
         // Суммируем как в протоколе, округляем только для показа.
         ? round2(entry.officialMathDay1! + entry.officialMathDay2!)
         : round2(mathTotal);
-    const total = entry.officialTotal !== undefined ? round2(entry.officialTotal) : round2(mlTotal + mathTotal);
+    // В протоколе суммы округлены независимо от баллов за отдельные задания.
+    const beforeInterview = entry.officialBeforeInterview ?? round2(mlTotal + mathTotal);
+    const total = round2(entry.officialTotal ?? (beforeInterview + (entry.interviewScore ?? 0)));
     const hasZeroedMl = zeroedTours.length > 0;
     if (hasZeroedMl || total > 0) hasAnySubmission = true;
 
@@ -273,6 +280,8 @@ export function getIaioLeaderboard(): IaioLeaderboardData {
       },
       mlTotal,
       mathTotal,
+      beforeInterview,
+      interviewScore: entry.interviewScore,
       total,
       previousTotal: entry.previousTotal,
       mlRawTiebreak,
@@ -305,7 +314,7 @@ export function getIaioLeaderboard(): IaioLeaderboardData {
 
   const activeRows = rows.filter((r) => r.hasAnySubmission);
   const completedTours = rData.tours.filter((t) => t.status !== 'upcoming');
-  const maxPossibleNow = completedTours.reduce((acc, t) => acc + (t.maxScore ?? 100), 0);
+  const maxPossibleNow = completedTours.reduce((acc, t) => acc + (t.maxScore ?? 100), rData.interviewMaxScore ?? 0);
 
   return {
     competition: pData.competition,

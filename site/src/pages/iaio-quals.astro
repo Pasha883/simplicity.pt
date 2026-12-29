@@ -306,6 +306,14 @@ const dayStatus = (tours: typeof data.tours) => {
 
                       <td class="col-total num">
                         <b class:list={['tot-val', { zero: r.total === 0 }]}>{fmtScore(r.total)}</b>
+                        {(r.interviewScore ?? 0) > 0 && (
+                          <small
+                            class="interview-score"
+                            title={`До собеседования — ${fmtScore(r.beforeInterview)}. За собеседование — ${fmtScore(r.interviewScore)}.`}
+                          >
+                            +{fmtScore(r.interviewScore)}
+                          </small>
+                        )}
                       </td>
 
                       {data.tours.map((t) => {
@@ -1215,6 +1223,12 @@ const dayStatus = (tours: typeof data.tours) => {
     min-width: 72px;
     border-left: 1.5px solid color-mix(in srgb, var(--line) 22%, transparent);
     border-right: 1.5px solid color-mix(in srgb, var(--line) 22%, transparent);
+  }
+
+  .interview-score {
+    display: block;
+    color: var(--muted);
+    font: .7rem/1.15 var(--font-mono);
   }
 
   .tot-val {
